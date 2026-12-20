@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans, Noto_Sans_Devanagari, JetBrains_Mono } from "next/font/google";
 import "katex/dist/katex.min.css";
+import { PwaRegistrar } from "@/components/PwaRegistrar";
 import "./globals.css";
 
 const jakarta = Plus_Jakarta_Sans({
@@ -57,6 +58,7 @@ export default function RootLayout({
         }}
         className="antialiased selection:bg-yellow-400 selection:text-slate-950"
       >
+        <PwaRegistrar />
         {children}
       </body>
     </html>

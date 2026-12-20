@@ -7,7 +7,7 @@ Recorded in [ADR-014-nextjs-class6-10-pwa-mvp.md](./docs/ADR-014-nextjs-class6-1
 ## Quick Start
 
 ```bash
-cd C:\Users\soham\pocket-master-mvp
+# From the repository root:
 
 # 1. Configure environment variables (PostgreSQL DATABASE_URL + TEST_DATABASE_URL, AUTH_SECRET >= 32 chars in production, GEMINI_API_KEY)
 cp .env.example .env
@@ -55,7 +55,7 @@ Open:
   - **Mid-Problem Slip Catch + Live Teacher Sync:** Highlights the exact faulty line in amber with a Socratic micro-nudge (answer-leak protected), lets students edit/fix the line in place or open **Riya (Confused Classmate)** inline, and logs the misconception live to `/teacher`.
   - **1-Question Instant Adaptation (`~1.2s`):** Zero-slip solves automatically step up difficulty (`Easy → Medium → Hard → Boss`); slips generate a **Targeted Twin** testing that exact trap with fresh numbers.
 - **Persistent Student Dashboard (`/api/dashboard`):**
-  - Zero lost work on browser refresh (`?notebook=<id>` + SQLite persistence), **Continue Where You Left Off**, **Playable 3-Day Spaced Rechecks (`Due Now` & `Upcoming`)**, and **NCERT Chapter Mastery Radar**.
+  - Zero lost work on browser refresh (`?notebook=<id>` + PostgreSQL persistence), **Continue Where You Left Off**, **Playable 3-Day Spaced Rechecks (`Due Now` & `Upcoming`)**, and **NCERT Chapter Mastery Radar**.
 - **Authentication, Lockout, RBAC & Rate Limiting (`Auth.js v5` + Node `scrypt`):**
   - Supports **Google OAuth** and **Roll Code / Email + Password** credentials with DB-backed brute-force lockout (5 consecutive failed attempts lock an account for 15 minutes with generic errors).
   - Linking Google OAuth to an existing email clears any pre-registered `password_hash` so pre-registration cannot take over a verified Google user's account.

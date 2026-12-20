@@ -465,12 +465,11 @@ export function StudentWorkspace({
           >
             <KeyRound className="w-4 h-4 text-[#FACC15] shrink-0 mt-0.5" aria-hidden="true" />
             <span>
-              <strong>Add your Gemini API Key to activate live AI:</strong> paste{" "}
+              <strong>Add your Gemini API Key to activate live AI:</strong> set{" "}
               <code className="bg-[#0F172A] px-1.5 py-0.5 rounded text-[#FACC15]">
                 GEMINI_API_KEY=&quot;...&quot;
               </code>{" "}
-              in <code className="bg-[#0F172A] px-1.5 py-0.5 rounded">C:\Users\soham\pocket-master-mvp\.env</code>{" "}
-              and restart the server.
+              in your server environment (or local <code className="bg-[#0F172A] px-1.5 py-0.5 rounded">.env</code>) and restart the server.
             </span>
           </div>
         )}
