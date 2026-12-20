@@ -1,0 +1,59 @@
+@import "tailwindcss";
+
+:root {
+  /* Student Dark Navy Theme Tokens */
+  --pm-student-bg: #0f172a;
+  --pm-student-card: #1e293b;
+  --pm-student-elevated: #334155;
+  --pm-student-bubble: #3b82f6;
+  --pm-student-accent: #facc15;
+  --pm-student-accent-ink: #0f172a;
+  --pm-student-text: #f8fafc;
+  --pm-student-muted: #cbd5e1;
+
+  /* Teacher High-Contrast Light Theme Tokens */
+  --pm-teacher-bg: #f8fafc;
+  --pm-teacher-surface: #ffffff;
+  --pm-teacher-text: #0f172a;
+  --pm-teacher-muted: #475569;
+  --pm-teacher-border: #e2e8f0;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
+}
+
+body {
+  min-width: 320px;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+/* Accessible keyboard focus ring */
+:focus-visible {
+  outline: 2px solid #facc15;
+  outline-offset: 2px;
+}
+
+.teacher-theme :focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+/* KaTeX responsive overflow guard on small mobile screens */
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

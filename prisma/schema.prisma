@@ -1,0 +1,185 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                 String            @id @default(cuid())
+  code               String            @unique
+  name               String
+  email              String?           @unique
+  password_hash      String?
+  avatar_url         String?
+  role               String
+  class_name         String
+  preferred_language String            @default("en")
+  created_at         DateTime          @default(now())
+  sessions           Session[]
+  oauth_accounts     Account[]
+  practice_sets      PracticeSet[]
+  notebook_problems  NotebookProblem[]
+
+  @@index([role, class_name], map: "idx_users_role_class")
+  @@map("users")
+}
+
+model Account {
+  id                  String   @id @default(cuid())
+  user_id             String
+  provider            String
+  provider_account_id String
+  created_at          DateTime @default(now())
+  user                User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([provider, provider_account_id], map: "oauth_accounts_provider_account_key")
+  @@index([user_id], map: "idx_oauth_accounts_user")
+  @@map("oauth_accounts")
+}
+
+model Session {
+  id                        String            @id @default(cuid())
+  student_id                String
+  grade_level               String
+  topic                     String
+  image_url                 String?
+  extracted_problem         String
+  student_steps_json        String            @default("[]")
+  first_wrong_step          String
+  misconception_slug        String
+  misconception_label       String
+  friendly_summary          String            @default("")
+  clarity_score             Int               @default(0)
+  status                    String
+  practice_problem          String?
+  practice_canonical_answer String?
+  practice_answer_type      String?
+  practice_hint             String?
+  practice_attempts         Int               @default(0)
+  used_ai_fallback          Boolean           @default(false)
+  recheck_due_at            DateTime?
+  recheck_completed_at      DateTime?
+  created_at                DateTime          @default(now())
+  updated_at                DateTime          @updatedAt
+  student                   User              @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  messages                  Message[]
+  practice_sets             PracticeSet[]
+  linked_notebooks          NotebookProblem[] @relation("NotebookMisconceptionSession")
+
+  @@index([grade_level, topic, created_at], map: "idx_sessions_filter")
+  @@index([misconception_label, status], map: "idx_sessions_misconception")
+  @@index([student_id, status, recheck_due_at], map: "idx_sessions_student_recheck")
+  @@map("sessions")
+}
+
+model Message {
+  id         String   @id @default(cuid())
+  session_id String
+  sender     String
+  content    String
+  created_at DateTime @default(now())
+  session    Session  @relation(fields: [session_id], references: [id], onDelete: Cascade)
+
+  @@index([session_id, created_at], map: "idx_messages_session_time")
+  @@map("messages")
+}
+
+model PracticeSet {
+  id                  String             @id @default(cuid())
+  student_id          String
+  source_session_id   String?
+  source_question     String
+  grade_level         String
+  topic               String
+  misconception_slug  String
+  misconception_label String
+  dna_json            String             @default("{}")
+  language            String             @default("en")
+  variation_seed      Int                @default(1)
+  ai_mode             String             @default("gemini")
+  created_at          DateTime           @default(now())
+  updated_at          DateTime           @updatedAt
+  student             User               @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  source_session      Session?           @relation(fields: [source_session_id], references: [id], onDelete: SetNull)
+  questions           PracticeQuestion[]
+
+  @@index([student_id, created_at], map: "idx_practice_sets_student")
+  @@index([source_session_id], map: "idx_practice_sets_session")
+  @@map("practice_sets")
+}
+
+model PracticeQuestion {
+  id                    String      @id @default(cuid())
+  set_id                String
+  level_order           Int
+  difficulty            String
+  title                 String
+  problem_prompt        String
+  why_similar           String
+  hint                  String
+  scaffold_steps_json   String      @default("[]")
+  trap_answers_json     String      @default("[]")
+  step_by_step_solution String
+  canonical_answer      String
+  answer_type           String      @default("rational")
+  status                String      @default("pending")
+  attempts              Int         @default(0)
+  last_student_answer   String?
+  solved_at             DateTime?
+  created_at            DateTime    @default(now())
+  practice_set          PracticeSet @relation(fields: [set_id], references: [id], onDelete: Cascade)
+
+  @@unique([set_id, level_order], map: "practice_questions_set_order_key")
+  @@index([set_id, status], map: "idx_practice_questions_set_status")
+  @@map("practice_questions")
+}
+
+model NotebookProblem {
+  id                        String         @id @default(cuid())
+  student_id                String
+  linked_session_id         String?
+  recheck_source_session_id String?
+  grade_level               String
+  topic                     String
+  difficulty                String         @default("medium")
+  source_type               String         @default("custom")
+  language                  String         @default("en")
+  problem_prompt            String
+  canonical_answer          String
+  answer_type               String         @default("rational")
+  hint                      String         @default("")
+  target_misconception_slug String?
+  status                    String         @default("in_progress")
+  slip_count                Int            @default(0)
+  solved_at                 DateTime?
+  created_at                DateTime       @default(now())
+  updated_at                DateTime       @updatedAt
+  student                   User           @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  linked_session            Session?       @relation("NotebookMisconceptionSession", fields: [linked_session_id], references: [id], onDelete: SetNull)
+  steps                     NotebookStep[]
+
+  @@index([student_id, status, updated_at], map: "idx_notebook_student_status")
+  @@index([student_id, topic, status], map: "idx_notebook_topic")
+  @@map("notebook_problems")
+}
+
+model NotebookStep {
+  id                  String          @id @default(cuid())
+  notebook_id         String
+  step_number         Int
+  raw_input           String
+  verdict             String
+  feedback            String
+  misconception_slug  String?
+  misconception_label String?
+  created_at          DateTime        @default(now())
+  updated_at          DateTime        @updatedAt
+  notebook            NotebookProblem @relation(fields: [notebook_id], references: [id], onDelete: Cascade)
+
+  @@unique([notebook_id, step_number], map: "notebook_steps_order_key")
+  @@index([notebook_id, step_number], map: "idx_notebook_steps_order")
+  @@map("notebook_steps")
+}
