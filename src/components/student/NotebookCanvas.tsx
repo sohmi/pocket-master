@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -110,6 +110,21 @@ export function NotebookCanvas({
   const [isCheckingStep, setIsCheckingStep] = useState<boolean>(false);
   const [isAdaptingNext, setIsAdaptingNext] = useState<boolean>(false);
   const [showHint, setShowHint] = useState<boolean>(false);
+  const [busyRetryState, setBusyRetryState] = useState<{
+    stepNumber: number;
+    rawInput: string;
+    autoRetried: boolean;
+  } | null>(null);
+  const autoRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearAutoRetryTimer = useCallback(() => {
+    if (autoRetryTimerRef.current) {
+      clearTimeout(autoRetryTimerRef.current);
+      autoRetryTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearAutoRetryTimer, [clearAutoRetryTimer]);
 
   // Optional inline Riya (Confused Classmate) side-helper drawer when a slip occurs
   const [riyaOpen, setRiyaOpen] = useState<boolean>(false);
@@ -132,6 +147,8 @@ export function NotebookCanvas({
     setShowHint(false);
     setRiyaOpen(false);
     setRiyaSession(null);
+    setBusyRetryState(null);
+    clearAutoRetryTimer();
   }, [notebook.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const nextStepNumber = useMemo(() => {
@@ -144,10 +161,15 @@ export function NotebookCanvas({
     [notebook.difficulty, notebook.slip_count],
   );
 
-  const submitStepLine = async (stepNumber: number, rawInput: string) => {
+  const submitStepLine = async (
+    stepNumber: number,
+    rawInput: string,
+    isAutoRetry = false,
+  ) => {
     const trimmed = rawInput.trim();
     if (!trimmed || isCheckingStep) return;
 
+    clearAutoRetryTimer();
     setIsCheckingStep(true);
     try {
       const res = await fetch(`/api/notebooks/${encodeURIComponent(notebook.id)}/steps`, {
@@ -162,12 +184,33 @@ export function NotebookCanvas({
       const payload = (await res.json()) as {
         step?: ClientNotebookDto["steps"][number];
         notebook?: ClientNotebookDto;
-        error?: { message?: string };
+        error?: { code?: string; message?: string };
       };
       if (!res.ok || !payload.notebook || !payload.step) {
+        const errCode = payload.error?.code;
+        if (
+          res.status === 429 ||
+          res.status === 503 ||
+          errCode === "AI_RATE_LIMITED" ||
+          errCode === "AI_SERVICE_UNAVAILABLE"
+        ) {
+          // Keep the student's typed line intact, show busy banner, and auto-retry once after 3s
+          setBusyRetryState({
+            stepNumber,
+            rawInput: trimmed,
+            autoRetried: isAutoRetry,
+          });
+          if (!isAutoRetry) {
+            autoRetryTimerRef.current = setTimeout(() => {
+              void submitStepLine(stepNumber, trimmed, true);
+            }, 3000);
+          }
+          return;
+        }
         throw new Error(payload.error?.message ?? "Could not verify math step right now.");
       }
 
+      setBusyRetryState(null);
       onNotebookUpdated(payload.notebook);
 
       if (payload.step.verdict === "slip") {
@@ -601,6 +644,28 @@ export function NotebookCanvas({
           )}
         </div>
       </div>
+
+      {/* Inline Checker-Busy Auto-Retry Banner (never loses the student's typed line) */}
+      {busyRetryState && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-xl bg-amber-950/75 border border-amber-400/50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-100"
+        >
+          <span>
+            <strong>The checker is busy - retry</strong>
+            {!busyRetryState.autoRetried ? " (auto-retrying once in 3s; your step is kept safely in the input)" : " — your step is still in the input."}
+          </span>
+          <button
+            type="button"
+            disabled={isCheckingStep}
+            onClick={() => void submitStepLine(busyRetryState.stepNumber, busyRetryState.rawInput, true)}
+            className="rounded-lg bg-[#FACC15] hover:bg-yellow-300 disabled:opacity-50 text-[#0F172A] font-extrabold px-3 py-1.5 text-xs transition"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Optional Inline Riya (Confused Classmate) Helper Drawer */}
       {riyaOpen && (

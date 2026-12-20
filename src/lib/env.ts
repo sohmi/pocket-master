@@ -15,6 +15,7 @@ const EnvSchema = z.object({
   GEMINI_GRADING_FALLBACK_MODEL: z.string().min(1).default("gemini-3.5-flash-lite"),
   GEMINI_FALLBACK_MODELS: z.string().default("gemini-3.8-flash,gemini-3.6-flash,gemini-flash-latest"),
   GEMINI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(35000),
+  GEMINI_MAX_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(6),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
 });
 
@@ -39,6 +40,7 @@ export function getEnv(): AppEnv {
     GEMINI_FALLBACK_MODELS:
       process.env.GEMINI_FALLBACK_MODELS ?? "gemini-3.8-flash,gemini-3.6-flash,gemini-flash-latest",
     GEMINI_TIMEOUT_MS: process.env.GEMINI_TIMEOUT_MS ?? "35000",
+    GEMINI_MAX_CONCURRENCY: process.env.GEMINI_MAX_CONCURRENCY ?? "6",
     NODE_ENV: process.env.NODE_ENV ?? "development",
   });
 

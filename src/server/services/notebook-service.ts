@@ -6,6 +6,7 @@ import {
   generateAdaptiveNextProblemWithAi,
   verifyNotebookStepWithAi,
 } from "@/server/ai/notebook-ai";
+import { generateParametricSimilarLadder } from "@/server/ai/parametric-generator";
 import { assertSessionOwnership, type AuthenticatedUser } from "@/server/auth/auth-service";
 import { prisma } from "@/server/db/client";
 import {
@@ -264,6 +265,50 @@ export async function createNotebookProblem(params: {
       "Type a math problem, snap a photo, or choose an NCERT chapter to begin.",
       400,
     );
+  }
+
+  // Pure chapter/difficulty request (no typed text, no photo): deterministic zero-AI generation!
+  const isChapterOnly =
+    !params.imageBytes?.byteLength && !params.rawPrompt?.trim() && Boolean(params.topicHint?.trim());
+
+  if (isChapterOnly) {
+    const topicHint = params.topicHint!.trim();
+    const targetDifficulty: NotebookDifficulty = params.difficultyHint ?? "medium";
+    const priorTopicCount = await prisma.notebookProblem.count({
+      where: {
+        student_id: params.studentId,
+        topic: topicHint,
+      },
+    });
+    const ladder = generateParametricSimilarLadder({
+      sourceQuestion: `${params.gradeHint ?? "Class 8"} ${topicHint}`,
+      gradeLevel: params.gradeHint,
+      topic: topicHint,
+      language: params.language,
+      variationSeed: priorTopicCount + 1,
+    });
+    const picked =
+      ladder.questions.find((q) => q.difficulty === targetDifficulty) ?? ladder.questions[0];
+
+    const created = await prisma.notebookProblem.create({
+      data: {
+        student_id: params.studentId,
+        grade_level: params.gradeHint ?? ladder.grade_level,
+        topic: topicHint,
+        difficulty: targetDifficulty,
+        source_type: "chapter",
+        language: params.language,
+        problem_prompt: picked.problem_prompt,
+        canonical_answer: picked.canonical_answer,
+        answer_type: picked.answer_type,
+        hint: picked.hint,
+        target_misconception_slug: ladder.misconception_slug,
+        status: "in_progress",
+      },
+      include: { steps: true },
+    });
+
+    return toClientNotebookDto(created);
   }
 
   const promptSeed =

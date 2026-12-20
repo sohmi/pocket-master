@@ -41,7 +41,6 @@ export interface UiStrings {
   upcomingRechecksTitle: string;
   startFreshBtn: string;
   teacherDashboardLink: string;
-  fallbackModeNotice: string;
 }
 
 export const UI_STRINGS: Record<SupportedLanguage, UiStrings> = {
@@ -75,8 +74,6 @@ export const UI_STRINGS: Record<SupportedLanguage, UiStrings> = {
     upcomingRechecksTitle: "Upcoming 3-Day Rechecks",
     startFreshBtn: "Try Another Problem",
     teacherDashboardLink: "Teacher Heatmap",
-    fallbackModeNotice:
-      "Offline / Demo AI mode active (no live Gemini key or quota reached) — full Class 6–10 flow ready.",
   },
   hi: {
     appTitle: "पॉकेट मास्टर",
@@ -107,7 +104,6 @@ export const UI_STRINGS: Record<SupportedLanguage, UiStrings> = {
     upcomingRechecksTitle: "आगामी 3-दिवसीय रीचेक",
     startFreshBtn: "नया सवाल हल करें",
     teacherDashboardLink: "शिक्षक हीटमैप",
-    fallbackModeNotice: "ऑफ़लाइन / डेमो AI मोड सक्रिय — कक्षा 6–10 का पूरा अभ्यास उपलब्ध है।",
   },
   mr: {
     appTitle: "पॉकेट मास्टर",
@@ -138,6 +134,5 @@ export const UI_STRINGS: Record<SupportedLanguage, UiStrings> = {
     upcomingRechecksTitle: "येणारी 3-दिवसांची उजळणी",
     startFreshBtn: "नवीन प्रश्न सोडवा",
     teacherDashboardLink: "शिक्षक हीटमॅप",
-    fallbackModeNotice: "ऑफलाइन / डेमो AI मोड सक्रिय — इयत्ता 6–10 संपूर्ण सराव सज्ज आहे.",
   },
 };

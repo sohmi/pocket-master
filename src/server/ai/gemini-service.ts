@@ -3,6 +3,11 @@ import { getEnv, getModelChain } from "@/lib/env";
 import { AppError } from "@/lib/errors";
 import { logEvent } from "@/lib/logger";
 import type { SupportedLanguage } from "@/lib/samples";
+import {
+  isRateLimitError,
+  runWithGeminiConcurrency,
+  runWithRateLimitBackoff,
+} from "@/server/ai/ai-runtime";
 import type { GeneratedLadderOutput } from "@/server/ai/parametric-generator";
 import { analyzeQuestionDna } from "@/server/ai/question-analyzer";
 import { gradeMathAnswer } from "@/server/grading/math-grader";
@@ -55,10 +60,6 @@ function isAuthError(msg: string): boolean {
   return /API_KEY_INVALID|API key not valid|401|403|PERMISSION_DENIED/i.test(msg);
 }
 
-function isRateLimitError(msg: string): boolean {
-  return /429|RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(msg);
-}
-
 function isModelNotFoundError(msg: string): boolean {
   return /404|NOT_FOUND|no longer available/i.test(msg);
 }
@@ -80,92 +81,88 @@ async function callGeminiStructured<T>(params: {
 
   for (let idx = 0; idx < chain.length; idx++) {
     const model = chain[idx]!;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const contents = params.inlineImage
-          ? [
-              {
-                role: "user" as const,
-                parts: [
-                  {
-                    inlineData: {
-                      mimeType: params.inlineImage.mimeType,
-                      data: Buffer.from(params.inlineImage.bytes).toString("base64"),
-                    },
+    try {
+      const contents = params.inlineImage
+        ? [
+            {
+              role: "user" as const,
+              parts: [
+                {
+                  inlineData: {
+                    mimeType: params.inlineImage.mimeType,
+                    data: Buffer.from(params.inlineImage.bytes).toString("base64"),
                   },
-                  { text: params.prompt },
-                ],
-              },
-            ]
-          : params.prompt;
-
-        const timeoutPromise = new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error("GEMINI_TIMEOUT")), env.GEMINI_TIMEOUT_MS),
-        );
-
-        const response = await Promise.race([
-          ai.models.generateContent({
-            model,
-            contents,
-            config: {
-              responseMimeType: "application/json",
-              responseSchema: params.responseSchema,
-              temperature: params.task === "grading" ? 0.0 : 0.25,
+                },
+                { text: params.prompt },
+              ],
             },
+          ]
+        : params.prompt;
+
+      const response = await runWithRateLimitBackoff(
+        () =>
+          runWithGeminiConcurrency(async () => {
+            const timeoutPromise = new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error("GEMINI_TIMEOUT")), env.GEMINI_TIMEOUT_MS),
+            );
+            return Promise.race([
+              ai.models.generateContent({
+                model,
+                contents,
+                config: {
+                  responseMimeType: "application/json",
+                  responseSchema: params.responseSchema,
+                  temperature: params.task === "grading" ? 0.0 : 0.25,
+                },
+              }),
+              timeoutPromise,
+            ]);
           }),
-          timeoutPromise,
-        ]);
+        { maxRetries: 2 },
+      );
 
-        const text = response.text;
-        if (!text) {
-          throw new Error("EMPTY_MODEL_RESPONSE");
-        }
-        const parsedJson: unknown = JSON.parse(text);
-        const validated = params.parseOutput(parsedJson);
-
-        logEvent("info", "gemini_call_ok", {
-          task: params.task,
-          promptVersion: params.promptVersion,
-          model,
-          attempt,
-        });
-
-        return { data: validated, modelUsed: model };
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        lastErrorMsg = msg;
-
-        // Fail immediately on invalid API key (never burn retries)
-        if (isAuthError(msg)) {
-          logEvent("error", "gemini_auth_rejected", { task: params.task, model });
-          throw new AppError(
-            "GEMINI_API_KEY_INVALID",
-            "Your GEMINI_API_KEY was rejected by Google AI. Verify the key in .env and restart the server.",
-            401,
-          );
-        }
-
-        if (isRateLimitError(msg)) {
-          sawRateLimit = true;
-        }
-
-        logEvent("warn", "gemini_call_retry_or_fallback", {
-          task: params.task,
-          promptVersion: params.promptVersion,
-          model,
-          attempt,
-          reason: msg.slice(0, 140),
-        });
-
-        // Skip duplicate retry on retired/404 model and immediately advance to fallback model
-        if (isModelNotFoundError(msg)) {
-          break;
-        }
-
-        if (attempt === 0) {
-          await sleep(180 + Math.floor(Math.random() * 180));
-        }
+      const text = response.text;
+      if (!text) {
+        throw new Error("EMPTY_MODEL_RESPONSE");
       }
+      const parsedJson: unknown = JSON.parse(text);
+      const validated = params.parseOutput(parsedJson);
+
+      logEvent("info", "gemini_call_ok", {
+        task: params.task,
+        promptVersion: params.promptVersion,
+        model,
+      });
+
+      return { data: validated, modelUsed: model };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      lastErrorMsg = msg;
+
+      if (isAuthError(msg)) {
+        logEvent("error", "gemini_auth_rejected", { task: params.task, model });
+        throw new AppError(
+          "GEMINI_API_KEY_INVALID",
+          "Your GEMINI_API_KEY was rejected by Google AI. Verify the key in .env and restart the server.",
+          401,
+        );
+      }
+
+      if (isRateLimitError(err)) {
+        sawRateLimit = true;
+      }
+
+      logEvent("warn", "gemini_call_retry_or_fallback", {
+        task: params.task,
+        promptVersion: params.promptVersion,
+        model,
+        reason: msg.slice(0, 140),
+      });
+
+      if (isModelNotFoundError(msg)) {
+        continue;
+      }
+      await sleep(180 + Math.floor(Math.random() * 180));
     }
   }
 
