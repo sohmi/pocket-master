@@ -64,6 +64,7 @@ import { getTeacherHeatmapData } from "@/server/services/heatmap-service";
 
 describe("End-to-End Student -> Classmate -> Practice Proof -> Live Teacher Heatmap", () => {
   beforeAll(async () => {
+    process.env.SEED_RESET = "true";
     await runSeed(prisma);
   });
 

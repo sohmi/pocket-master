@@ -52,6 +52,7 @@ describe("Question DNA Analyzer (Pre-Prompt Enrichment for Gemini)", () => {
 
 describe("Guided Easy Scaffolding, Trap-Catcher Diagnosis & Adaptive Step-Up/Step-Down (v2)", () => {
   beforeAll(async () => {
+    process.env.SEED_RESET = "true";
     await runSeed(prisma);
   });
 

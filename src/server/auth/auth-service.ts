@@ -1,4 +1,4 @@
-import type { User } from "@prisma/client";
+import { Prisma, type User } from "@prisma/client";
 import { z } from "zod";
 import { getEnv } from "@/lib/env";
 import { AppError } from "@/lib/errors";
@@ -7,6 +7,10 @@ import { prisma } from "@/server/db/client";
 import { hashPassword, timingSafeStringEqual, verifyPassword } from "./password";
 
 export type UserRole = "student" | "teacher";
+
+export const MAX_FAILED_LOGINS = 5;
+export const LOGIN_LOCKOUT_MS = 15 * 60 * 1000;
+const MAX_CODE_GENERATION_ATTEMPTS = 5;
 
 export interface AuthenticatedUser {
   id: string;
@@ -79,6 +83,46 @@ async function generateNextUserCode(role: UserRole): Promise<string> {
   return `${prefix}${maxNum + 1}`;
 }
 
+function getUniqueConstraintTargets(err: unknown): string[] {
+  if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== "P2002") {
+    return [];
+  }
+  const target = err.meta?.target;
+  if (Array.isArray(target)) return target.map(String);
+  if (typeof target === "string") return [target];
+  return [];
+}
+
+async function createUserWithUniqueCode(
+  role: UserRole,
+  buildData: (code: string) => Prisma.UserCreateInput,
+): Promise<User> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= MAX_CODE_GENERATION_ATTEMPTS; attempt++) {
+    const code = await generateNextUserCode(role);
+    try {
+      return await prisma.user.create({
+        data: buildData(code),
+      });
+    } catch (err) {
+      const targets = getUniqueConstraintTargets(err);
+      if (targets.some((t) => t.includes("email"))) {
+        throw new AppError(
+          "EMAIL_IN_USE",
+          "An account with this email already exists. Try signing in instead.",
+          409,
+        );
+      }
+      if (targets.some((t) => t.includes("code")) && attempt < MAX_CODE_GENERATION_ATTEMPTS) {
+        lastError = err;
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError ?? new AppError("USER_CODE_CONFLICT", "Could not assign unique roll code.", 409);
+}
+
 export async function registerUser(rawInput: RegisterInput): Promise<AuthenticatedUser> {
   const input = RegisterInputSchema.parse(rawInput);
   const normalizedEmail = input.email.toLowerCase();
@@ -114,19 +158,15 @@ export async function registerUser(rawInput: RegisterInput): Promise<Authenticat
   }
 
   const passwordHash = await hashPassword(input.password);
-  const code = await generateNextUserCode(input.role);
-
-  const created = await prisma.user.create({
-    data: {
-      code,
-      name: input.name,
-      email: normalizedEmail,
-      password_hash: passwordHash,
-      role: input.role,
-      class_name: className,
-      preferred_language: input.preferred_language,
-    },
-  });
+  const created = await createUserWithUniqueCode(input.role, (code) => ({
+    code,
+    name: input.name,
+    email: normalizedEmail,
+    password_hash: passwordHash,
+    role: input.role,
+    class_name: className,
+    preferred_language: input.preferred_language,
+  }));
 
   return toSafeUser(created);
 }
@@ -134,6 +174,7 @@ export async function registerUser(rawInput: RegisterInput): Promise<Authenticat
 export async function authenticateCredentials(
   identifier: string,
   plainPassword: string,
+  now: Date = new Date(),
 ): Promise<AuthenticatedUser | null> {
   const trimmed = identifier.trim();
   if (!trimmed || !plainPassword) return null;
@@ -147,8 +188,38 @@ export async function authenticateCredentials(
     return null;
   }
 
+  // Account currently locked: return generic null so accounts cannot be enumerated
+  if (user.locked_until && user.locked_until.getTime() > now.getTime()) {
+    return null;
+  }
+
+  const lockExpired = Boolean(user.locked_until && user.locked_until.getTime() <= now.getTime());
+  const baseFailures = lockExpired ? 0 : user.failed_login_count;
+
   const valid = await verifyPassword(plainPassword, user.password_hash);
-  if (!valid) return null;
+  if (!valid) {
+    const nextFailures = baseFailures + 1;
+    const lockedUntil =
+      nextFailures >= MAX_FAILED_LOGINS ? new Date(now.getTime() + LOGIN_LOCKOUT_MS) : null;
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        failed_login_count: nextFailures,
+        locked_until: lockedUntil,
+      },
+    });
+    return null;
+  }
+
+  if (user.failed_login_count !== 0 || user.locked_until !== null) {
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        failed_login_count: 0,
+        locked_until: null,
+      },
+    });
+  }
 
   return toSafeUser(user);
 }
@@ -180,16 +251,24 @@ export async function upsertGoogleOAuthUser(params: {
   });
 
   if (!user) {
-    const code = await generateNextUserCode("student");
-    user = await prisma.user.create({
+    user = await createUserWithUniqueCode("student", (code) => ({
+      code,
+      name: params.name.trim() || normalizedEmail.split("@")[0] || "Student",
+      email: normalizedEmail,
+      avatar_url: params.avatarUrl ?? null,
+      role: "student",
+      class_name: "Class 8",
+      preferred_language: "en",
+    }));
+  } else if (user.password_hash !== null || (!user.avatar_url && params.avatarUrl)) {
+    // Google just proved email ownership: clear any pre-registered password_hash to prevent account takeover
+    user = await prisma.user.update({
+      where: { id: user.id },
       data: {
-        code,
-        name: params.name.trim() || normalizedEmail.split("@")[0] || "Student",
-        email: normalizedEmail,
-        avatar_url: params.avatarUrl ?? null,
-        role: "student",
-        class_name: "Class 8",
-        preferred_language: "en",
+        password_hash: null,
+        failed_login_count: 0,
+        locked_until: null,
+        ...(user.avatar_url ? {} : { avatar_url: params.avatarUrl ?? null }),
       },
     });
   }

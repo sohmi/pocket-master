@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createRequestId, toErrorResponse } from "@/lib/errors";
 import { assertSessionOwnership } from "@/server/auth/auth-service";
 import { requireAuthenticatedUser } from "@/server/auth/require-auth";
-import { enforceRateLimit } from "@/server/guardrails/rate-limit";
+import { enforceDailyAiQuota, enforceRateLimit } from "@/server/guardrails/rate-limit";
 import { getSessionForClient, handleClassmateTurn } from "@/server/services/session-service";
 import { ChatTurnRequestSchema } from "@/server/validation/schemas";
 
@@ -15,8 +15,8 @@ export async function POST(
   const requestId = createRequestId();
   try {
     const currentUser = await requireAuthenticatedUser();
-    const clientKey = `${currentUser.id}:${request.headers.get("x-forwarded-for") ?? "local"}`;
-    enforceRateLimit(`chat:${clientKey}`, 60);
+    enforceRateLimit(`chat:${currentUser.id}`, 60);
+    enforceDailyAiQuota(currentUser.id);
 
     const { id } = await context.params;
     const existing = await getSessionForClient(id);

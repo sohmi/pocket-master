@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { hashPassword } from "../src/server/auth/password";
 
@@ -389,6 +390,34 @@ const SESSION_SPECS: SeedSessionSpec[] = [
 ];
 
 export async function runSeed(client: PrismaClient = prisma) {
+  if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO_SEED !== "true") {
+    throw new Error(
+      "Refusing to run demo seed in production. Set ALLOW_DEMO_SEED=true only if you explicitly intend to seed demo accounts.",
+    );
+  }
+
+  const existingUsers = await client.user.count();
+  if (existingUsers > 0 && process.env.SEED_RESET !== "true") {
+    throw new Error(
+      `Refusing to wipe non-empty database (${existingUsers} existing user(s)). Set SEED_RESET=true to confirm destructive reset.`,
+    );
+  }
+
+  const envTeacherPassword = process.env.DEMO_TEACHER_PASSWORD?.trim();
+  const envStudentPassword = process.env.DEMO_STUDENT_PASSWORD?.trim();
+  const generatedTeacher = !envTeacherPassword;
+  const generatedStudent = !envStudentPassword;
+
+  const teacherPassword = envTeacherPassword || crypto.randomBytes(12).toString("base64url");
+  const studentPassword = envStudentPassword || crypto.randomBytes(12).toString("base64url");
+
+  if (generatedTeacher || generatedStudent) {
+    const parts: string[] = [];
+    if (generatedTeacher) parts.push(`teacher(teacher@pocketmaster.edu)=${teacherPassword}`);
+    if (generatedStudent) parts.push(`students(S1-S28)=${studentPassword}`);
+    console.log(`[seed:demo] Generated one-time demo passwords: ${parts.join(" | ")}`);
+  }
+
   await client.notebookStep.deleteMany();
   await client.notebookProblem.deleteMany();
   await client.practiceQuestion.deleteMany();
@@ -399,8 +428,8 @@ export async function runSeed(client: PrismaClient = prisma) {
   await client.user.deleteMany();
 
   const [teacherHash, studentHash] = await Promise.all([
-    hashPassword("Teacher@123"),
-    hashPassword("Student@123"),
+    hashPassword(teacherPassword),
+    hashPassword(studentPassword),
   ]);
 
   // Teacher user
@@ -613,7 +642,12 @@ export async function runSeed(client: PrismaClient = prisma) {
     });
   }
 
-  return { students: STUDENTS.length, sessions: createdSessions };
+  return {
+    students: STUDENTS.length,
+    sessions: createdSessions,
+    teacherPassword,
+    studentPassword,
+  };
 }
 
 if (require.main === module || process.argv[1]?.endsWith("seed.ts")) {

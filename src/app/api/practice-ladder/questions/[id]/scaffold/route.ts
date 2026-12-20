@@ -14,8 +14,7 @@ export async function POST(
   const requestId = createRequestId();
   try {
     const currentUser = await requireAuthenticatedUser();
-    const clientKey = `${currentUser.id}:${request.headers.get("x-forwarded-for") ?? "local"}`;
-    enforceRateLimit(`scaffold:${clientKey}`, 80);
+    enforceRateLimit(`scaffold:${currentUser.id}`, 80);
 
     const { id } = await context.params;
     const body: unknown = await request.json();

@@ -25,6 +25,7 @@ import { getTeacherHeatmapData } from "@/server/services/heatmap-service";
 
 describe("Interactive Step-by-Step Math Notebook & Persistent Student Dashboard", () => {
   beforeAll(async () => {
+    process.env.SEED_RESET = "true";
     await runSeed(prisma);
   });
 

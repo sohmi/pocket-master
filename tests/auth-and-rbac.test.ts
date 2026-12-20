@@ -25,9 +25,13 @@ describe("Password Hashing (Node scrypt + timingSafeEqual)", () => {
 });
 
 describe("Registration, Credentials Auth, and Teacher Invite Protection", () => {
+  let seededStudentPassword = "";
+
   beforeAll(async () => {
     process.env.TEACHER_INVITE_CODE = "TEST-TEACHER-SECRET";
-    await runSeed(prisma);
+    process.env.SEED_RESET = "true";
+    const summary = await runSeed(prisma);
+    seededStudentPassword = summary.studentPassword;
   });
 
   it("allows open Student registration with auto-generated roll code and never exposes password_hash", async () => {
@@ -86,12 +90,12 @@ describe("Registration, Credentials Auth, and Teacher Invite Protection", () => 
   });
 
   it("authenticates seeded students by either Roll Code (S7) or Email", async () => {
-    const byCode = await authenticateCredentials("s7", "Student@123");
+    const byCode = await authenticateCredentials("s7", seededStudentPassword);
     expect(byCode).not.toBeNull();
     expect(byCode?.code).toBe("S7");
     expect(byCode?.role).toBe("student");
 
-    const byEmail = await authenticateCredentials("s7@pocketmaster.edu", "Student@123");
+    const byEmail = await authenticateCredentials("s7@pocketmaster.edu", seededStudentPassword);
     expect(byEmail?.id).toBe(byCode?.id);
 
     const wrongPwd = await authenticateCredentials("S7", "NotThePassword");

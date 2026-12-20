@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createRequestId, toErrorResponse } from "@/lib/errors";
 import { requireAuthenticatedUser } from "@/server/auth/require-auth";
-import { enforceRateLimit } from "@/server/guardrails/rate-limit";
+import { enforceDailyAiQuota, enforceRateLimit } from "@/server/guardrails/rate-limit";
 import { createDiagnosisSession } from "@/server/services/session-service";
 import {
   DiagnoseJsonRequestSchema,
@@ -14,8 +14,8 @@ export async function POST(request: NextRequest) {
   const requestId = createRequestId();
   try {
     const currentUser = await requireAuthenticatedUser();
-    const clientKey = `${currentUser.id}:${request.headers.get("x-forwarded-for") ?? "local"}`;
-    enforceRateLimit(`diagnose:${clientKey}`, 40);
+    enforceRateLimit(`diagnose:${currentUser.id}`, 40);
+    enforceDailyAiQuota(currentUser.id);
 
     const contentType = request.headers.get("content-type") ?? "";
 

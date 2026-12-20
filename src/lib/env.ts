@@ -6,6 +6,8 @@ const EnvSchema = z.object({
   GOOGLE_CLIENT_ID: z.string().default(""),
   GOOGLE_CLIENT_SECRET: z.string().default(""),
   TEACHER_INVITE_CODE: z.string().default(""),
+  TRUSTED_IP_HEADER: z.string().default(""),
+  AI_DAILY_LIMIT_PER_USER: z.coerce.number().int().min(1).max(100000).default(300),
   GEMINI_API_KEY: z.string().default(""),
   GEMINI_DIAGNOSIS_MODEL: z.string().min(1).default("gemini-3.8-flash"),
   GEMINI_CHAT_MODEL: z.string().min(1).default("gemini-3.5-flash-lite"),
@@ -24,6 +26,8 @@ export function getEnv(): AppEnv {
     GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID ?? "",
     GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET ?? "",
     TEACHER_INVITE_CODE: process.env.TEACHER_INVITE_CODE ?? "",
+    TRUSTED_IP_HEADER: process.env.TRUSTED_IP_HEADER ?? "",
+    AI_DAILY_LIMIT_PER_USER: process.env.AI_DAILY_LIMIT_PER_USER ?? "300",
     GEMINI_API_KEY: process.env.GEMINI_API_KEY ?? "",
     GEMINI_DIAGNOSIS_MODEL: process.env.GEMINI_DIAGNOSIS_MODEL ?? "gemini-3.8-flash",
     GEMINI_CHAT_MODEL: process.env.GEMINI_CHAT_MODEL ?? "gemini-3.5-flash-lite",
@@ -37,6 +41,11 @@ export function getEnv(): AppEnv {
 
   if (!parsed.success) {
     throw new Error(`Invalid environment configuration: ${parsed.error.message}`);
+  }
+  if (parsed.data.NODE_ENV === "production" && parsed.data.AUTH_SECRET.trim().length < 32) {
+    throw new Error(
+      "Invalid production configuration: AUTH_SECRET must be set and at least 32 characters long.",
+    );
   }
   return parsed.data;
 }

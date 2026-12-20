@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createRequestId, toErrorResponse } from "@/lib/errors";
 import { requireAuthenticatedUser } from "@/server/auth/require-auth";
-import { enforceRateLimit } from "@/server/guardrails/rate-limit";
+import { enforceDailyAiQuota, enforceRateLimit } from "@/server/guardrails/rate-limit";
 import {
   generateSimilarPracticeLadder,
   listStudentPracticeSets,
@@ -31,8 +31,8 @@ export async function POST(request: NextRequest) {
   const requestId = createRequestId();
   try {
     const currentUser = await requireAuthenticatedUser();
-    const clientKey = `${currentUser.id}:${request.headers.get("x-forwarded-for") ?? "local"}`;
-    enforceRateLimit(`ladder_gen:${clientKey}`, 30);
+    enforceRateLimit(`ladder_gen:${currentUser.id}`, 30);
+    enforceDailyAiQuota(currentUser.id);
 
     const contentType = request.headers.get("content-type") ?? "";
     if (contentType.includes("multipart/form-data")) {

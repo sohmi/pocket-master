@@ -13,6 +13,8 @@ model User {
   name               String
   email              String?           @unique
   password_hash      String?
+  failed_login_count Int               @default(0)
+  locked_until       DateTime?
   avatar_url         String?
   role               String
   class_name         String

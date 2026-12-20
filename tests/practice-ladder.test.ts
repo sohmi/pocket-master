@@ -22,6 +22,7 @@ import {
 
 describe("Practice Ladder Persistence, Server-Only Secrets, Anti-IDOR, and Progression", () => {
   beforeAll(async () => {
+    process.env.SEED_RESET = "true";
     await runSeed(prisma);
   });
 

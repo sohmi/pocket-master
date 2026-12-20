@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createRequestId, toErrorResponse } from "@/lib/errors";
 import { requireAuthenticatedUser } from "@/server/auth/require-auth";
-import { enforceRateLimit } from "@/server/guardrails/rate-limit";
+import { enforceDailyAiQuota, enforceRateLimit } from "@/server/guardrails/rate-limit";
 import { submitNotebookStep } from "@/server/services/notebook-service";
 import { SupportedLanguageSchema } from "@/server/validation/schemas";
 
@@ -21,8 +21,8 @@ export async function POST(
   const requestId = createRequestId();
   try {
     const user = await requireAuthenticatedUser();
-    const clientKey = `${user.id}:${request.headers.get("x-forwarded-for") ?? "local"}`;
-    enforceRateLimit(`nb_step:${clientKey}`, 90);
+    enforceRateLimit(`nb_step:${user.id}`, 90);
+    enforceDailyAiQuota(user.id);
 
     const { id } = await context.params;
     const body: unknown = await request.json();

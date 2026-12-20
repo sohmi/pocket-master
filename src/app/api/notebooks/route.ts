@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createRequestId, toErrorResponse } from "@/lib/errors";
 import { requireAuthenticatedUser } from "@/server/auth/require-auth";
-import { enforceRateLimit } from "@/server/guardrails/rate-limit";
+import { enforceDailyAiQuota, enforceRateLimit } from "@/server/guardrails/rate-limit";
 import {
   createNotebookFromRecheck,
   createNotebookProblem,
@@ -24,8 +24,8 @@ export async function POST(request: NextRequest) {
   const requestId = createRequestId();
   try {
     const user = await requireAuthenticatedUser();
-    const clientKey = `${user.id}:${request.headers.get("x-forwarded-for") ?? "local"}`;
-    enforceRateLimit(`nb_create:${clientKey}`, 40);
+    enforceRateLimit(`nb_create:${user.id}`, 40);
+    enforceDailyAiQuota(user.id);
 
     const contentType = request.headers.get("content-type") ?? "";
     if (contentType.includes("multipart/form-data")) {

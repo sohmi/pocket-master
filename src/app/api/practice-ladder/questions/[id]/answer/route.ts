@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createRequestId, toErrorResponse } from "@/lib/errors";
 import { requireAuthenticatedUser } from "@/server/auth/require-auth";
-import { enforceRateLimit } from "@/server/guardrails/rate-limit";
+import { enforceDailyAiQuota, enforceRateLimit } from "@/server/guardrails/rate-limit";
 import { submitPracticeLadderAnswer } from "@/server/services/practice-ladder-service";
 import { LadderAnswerRequestSchema } from "@/server/validation/schemas";
 
@@ -14,8 +14,8 @@ export async function POST(
   const requestId = createRequestId();
   try {
     const currentUser = await requireAuthenticatedUser();
-    const clientKey = `${currentUser.id}:${request.headers.get("x-forwarded-for") ?? "local"}`;
-    enforceRateLimit(`ladder_ans:${clientKey}`, 60);
+    enforceRateLimit(`ladder_ans:${currentUser.id}`, 60);
+    enforceDailyAiQuota(currentUser.id);
 
     const { id } = await context.params;
     const body: unknown = await request.json();

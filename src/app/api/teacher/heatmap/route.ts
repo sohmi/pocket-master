@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createRequestId, toErrorResponse } from "@/lib/errors";
 import { requireTeacherUser } from "@/server/auth/require-auth";
-import { runSeed } from "../../../../../prisma/seed";
-import { prisma } from "@/server/db/client";
 import { getTeacherHeatmapData } from "@/server/services/heatmap-service";
 import { HeatmapQuerySchema } from "@/server/validation/schemas";
 
@@ -13,11 +11,6 @@ export async function GET(request: NextRequest) {
   try {
     // Strictly requires authenticated teacher role (401 unauth, 403 student)
     await requireTeacherUser();
-
-    const count = await prisma.user.count();
-    if (count === 0) {
-      await runSeed(prisma);
-    }
 
     const parsed = HeatmapQuerySchema.parse({
       grade: request.nextUrl.searchParams.get("grade") ?? "All Classes",

@@ -70,9 +70,9 @@ export function LoginForm({
     await signIn("google", { callbackUrl: callbackUrl || "/student" });
   };
 
-  const fillDemo = (id: string, pwd: string) => {
+  const fillDemo = (id: string) => {
     setIdentifier(id);
-    setPassword(pwd);
+    setPassword("");
     setError(null);
   };
 
@@ -203,7 +203,7 @@ export function LoginForm({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <button
                   type="button"
-                  onClick={() => fillDemo("S7", "Student@123")}
+                  onClick={() => fillDemo("S7")}
                   className="rounded-lg bg-[#0F172A] hover:bg-slate-900 border border-slate-700 px-2.5 py-2 text-[11px] font-semibold text-slate-200 text-left"
                 >
                   <div className="text-[#60A5FA] font-bold">Student S7</div>
@@ -211,7 +211,7 @@ export function LoginForm({
                 </button>
                 <button
                   type="button"
-                  onClick={() => fillDemo("S17", "Student@123")}
+                  onClick={() => fillDemo("S17")}
                   className="rounded-lg bg-[#0F172A] hover:bg-slate-900 border border-slate-700 px-2.5 py-2 text-[11px] font-semibold text-slate-200 text-left"
                 >
                   <div className="text-[#60A5FA] font-bold">Student S17</div>
@@ -219,7 +219,7 @@ export function LoginForm({
                 </button>
                 <button
                   type="button"
-                  onClick={() => fillDemo("teacher@pocketmaster.edu", "Teacher@123")}
+                  onClick={() => fillDemo("teacher@pocketmaster.edu")}
                   className="rounded-lg bg-[#0F172A] hover:bg-slate-900 border border-slate-700 px-2.5 py-2 text-[11px] font-semibold text-slate-200 text-left"
                 >
                   <div className="text-[#FACC15] font-bold">Teacher T1</div>
