@@ -19,14 +19,31 @@ model User {
   role               String
   class_name         String
   preferred_language String            @default("en")
+  classroom_id       String?
   created_at         DateTime          @default(now())
+  classroom          Classroom?        @relation("ClassroomStudents", fields: [classroom_id], references: [id], onDelete: SetNull)
+  owned_classrooms   Classroom[]       @relation("TeacherClassrooms")
   sessions           Session[]
   oauth_accounts     Account[]
   practice_sets      PracticeSet[]
   notebook_problems  NotebookProblem[]
 
   @@index([role, class_name], map: "idx_users_role_class")
+  @@index([classroom_id], map: "idx_users_classroom")
   @@map("users")
+}
+
+model Classroom {
+  id         String   @id @default(cuid())
+  name       String
+  join_code  String   @unique
+  teacher_id String
+  created_at DateTime @default(now())
+  teacher    User     @relation("TeacherClassrooms", fields: [teacher_id], references: [id], onDelete: Cascade)
+  students   User[]   @relation("ClassroomStudents")
+
+  @@index([teacher_id], map: "idx_classrooms_teacher")
+  @@map("classrooms")
 }
 
 model Account {

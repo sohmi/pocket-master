@@ -10,14 +10,14 @@ export async function GET(request: NextRequest) {
   const requestId = createRequestId();
   try {
     // Strictly requires authenticated teacher role (401 unauth, 403 student)
-    await requireTeacherUser();
+    const teacher = await requireTeacherUser();
 
     const parsed = HeatmapQuerySchema.parse({
       grade: request.nextUrl.searchParams.get("grade") ?? "All Classes",
       topic: request.nextUrl.searchParams.get("topic") ?? "All Topics",
     });
 
-    const data = await getTeacherHeatmapData(parsed);
+    const data = await getTeacherHeatmapData({ ...parsed, teacherId: teacher.id });
     return NextResponse.json(
       { ...data, requestId },
       { headers: { "Cache-Control": "no-store" } },

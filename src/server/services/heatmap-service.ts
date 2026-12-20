@@ -69,75 +69,137 @@ function sortStudentCode(a: string, b: string): number {
 }
 
 export async function getTeacherHeatmapData(params: {
+  teacherId: string;
   grade?: string;
   topic?: string;
 }): Promise<TeacherHeatmapResponse> {
   const gradeFilter = params.grade && params.grade !== "All Classes" ? params.grade : undefined;
   const topicFilter = params.topic && params.topic !== "All Topics" ? params.topic : undefined;
 
+  // Strictly scope analytics to students enrolled in classrooms owned by this teacher.
+  // Students without a classroom or belonging to other teachers are NEVER visible.
+  const ownedClassrooms = await prisma.classroom.findMany({
+    where: { teacher_id: params.teacherId },
+    select: { id: true },
+  });
+  const ownedClassroomIds = ownedClassrooms.map((c) => c.id);
+
+  if (ownedClassroomIds.length === 0) {
+    return {
+      filters: {
+        grade: gradeFilter ?? "All Classes",
+        topic: topicFilter ?? "All Topics",
+        availableGrades: ["All Classes", "Class 6", "Class 7", "Class 8", "Class 9", "Class 10"],
+        availableTopics: [
+          "All Topics",
+          "LCM & HCF",
+          "Fractions",
+          "Algebraic Identities",
+          "Linear Equations",
+          "Quadratic Equations",
+          "Trigonometry",
+          "Geometry",
+          "Mensuration",
+        ],
+      },
+      columns: [],
+      rows: [],
+      insights: {
+        mostCommon: null,
+        suggestedActivity: null,
+        scheduledRechecksCount: 0,
+        masteryPassRatePct: 0,
+      },
+      generatedAt: new Date().toISOString(),
+    };
+  }
+
+  const allScopedStudents = await prisma.user.findMany({
+    where: {
+      role: "student",
+      classroom_id: { in: ownedClassroomIds },
+    },
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      class_name: true,
+    },
+  });
+  const allScopedStudentIds = allScopedStudents.map((s) => s.id);
+  const students = gradeFilter
+    ? allScopedStudents.filter((s) => s.class_name === gradeFilter)
+    : [...allScopedStudents];
+
   const [
-    students,
     sessions,
     distinctTopicRows,
     solvedPracticeQuestions,
     solvedNotebooks,
     distinctNotebookTopics,
   ] = await Promise.all([
-    prisma.user.findMany({
-      where: {
-        role: "student",
-        ...(gradeFilter ? { class_name: gradeFilter } : {}),
-      },
-      select: {
-        id: true,
-        code: true,
-        name: true,
-        class_name: true,
-      },
-    }),
-    prisma.session.findMany({
-      where: {
-        ...(gradeFilter ? { grade_level: gradeFilter } : {}),
-        ...(topicFilter ? { topic: topicFilter } : {}),
-      },
-      orderBy: { created_at: "desc" },
-      select: {
-        id: true,
-        student_id: true,
-        grade_level: true,
-        topic: true,
-        extracted_problem: true,
-        first_wrong_step: true,
-        friendly_summary: true,
-        misconception_label: true,
-        status: true,
-        recheck_due_at: true,
-        created_at: true,
-      },
-    }),
-    prisma.session.findMany({
-      distinct: ["topic"],
-      select: { topic: true },
-    }),
-    prisma.practiceQuestion.findMany({
-      where: { status: "solved" },
-      select: {
-        difficulty: true,
-        practice_set: { select: { student_id: true } },
-      },
-    }),
-    prisma.notebookProblem.findMany({
-      where: { status: "solved" },
-      select: {
-        student_id: true,
-        difficulty: true,
-        slip_count: true,
-      },
-    }),
-    prisma.notebookProblem.findMany({
-      distinct: ["topic"],
-      select: { topic: true },
-    }),
+    allScopedStudentIds.length === 0
+      ? Promise.resolve([])
+      : prisma.session.findMany({
+          where: {
+            student_id: { in: allScopedStudentIds },
+            ...(gradeFilter ? { grade_level: gradeFilter } : {}),
+            ...(topicFilter ? { topic: topicFilter } : {}),
+          },
+          orderBy: { created_at: "desc" },
+          select: {
+            id: true,
+            student_id: true,
+            grade_level: true,
+            topic: true,
+            extracted_problem: true,
+            first_wrong_step: true,
+            friendly_summary: true,
+            misconception_label: true,
+            status: true,
+            recheck_due_at: true,
+            created_at: true,
+          },
+        }),
+    allScopedStudentIds.length === 0
+      ? Promise.resolve([])
+      : prisma.session.findMany({
+          where: { student_id: { in: allScopedStudentIds } },
+          distinct: ["topic"],
+          select: { topic: true },
+        }),
+    allScopedStudentIds.length === 0
+      ? Promise.resolve([])
+      : prisma.practiceQuestion.findMany({
+          where: {
+            status: "solved",
+            practice_set: { student_id: { in: allScopedStudentIds } },
+          },
+          select: {
+            difficulty: true,
+            practice_set: { select: { student_id: true } },
+          },
+        }),
+    allScopedStudentIds.length === 0
+      ? Promise.resolve([])
+      : prisma.notebookProblem.findMany({
+          where: {
+            status: "solved",
+            student_id: { in: allScopedStudentIds },
+          },
+          select: {
+            student_id: true,
+            difficulty: true,
+            slip_count: true,
+          },
+        }),
+    allScopedStudentIds.length === 0
+      ? Promise.resolve([])
+      : prisma.notebookProblem.findMany({
+          where: { student_id: { in: allScopedStudentIds } },
+          distinct: ["topic"],
+          select: { topic: true },
+        }),
   ]);
 
   const ladderStarsMap = new Map<string, number>();
@@ -155,22 +217,19 @@ export async function getTeacherHeatmapData(params: {
 
   students.sort((a, b) => sortStudentCode(a.code, b.code));
 
-  // If a student had a session in a filtered grade even if their base class_name differed, ensure row inclusion
+  // Include scoped students whose session matched gradeFilter even if their profile class_name differed
+  const scopedById = new Map(allScopedStudents.map((s) => [s.id, s]));
   const studentMap = new Map(students.map((s) => [s.id, s]));
-  const missingStudentIds = [
-    ...new Set(sessions.map((s) => s.student_id).filter((id) => !studentMap.has(id))),
-  ];
-  if (missingStudentIds.length > 0) {
-    const extras = await prisma.user.findMany({
-      where: { id: { in: missingStudentIds } },
-      select: { id: true, code: true, name: true, class_name: true },
-    });
-    for (const ex of extras) {
-      studentMap.set(ex.id, ex);
-      students.push(ex);
+  for (const sess of sessions) {
+    if (!studentMap.has(sess.student_id)) {
+      const scopedStu = scopedById.get(sess.student_id);
+      if (scopedStu) {
+        studentMap.set(scopedStu.id, scopedStu);
+        students.push(scopedStu);
+      }
     }
-    students.sort((a, b) => sortStudentCode(a.code, b.code));
   }
+  students.sort((a, b) => sortStudentCode(a.code, b.code));
 
   // Count total occurrences & distinct affected students per misconception_label
   const labelTotals = new Map<string, { count: number; students: Set<string>; topTopic: string }>();

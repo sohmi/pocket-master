@@ -92,6 +92,8 @@ export function StudentWorkspace({
 
   const [toast, setToast] = useState<{ kind: "error" | "info"; text: string } | null>(null);
   const [isListening, setIsListening] = useState<boolean>(false);
+  const [joinCodeInput, setJoinCodeInput] = useState<string>("");
+  const [isJoiningClass, setIsJoiningClass] = useState<boolean>(false);
 
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const strings = UI_STRINGS[language];
@@ -202,6 +204,40 @@ export function StudentWorkspace({
   const handleClassChange = (nextClass: string) => {
     setStudentClass(nextClass);
     void persistProfilePreference(nextClass, language);
+  };
+
+  const handleJoinClassroom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = joinCodeInput.trim();
+    if (!code || isJoiningClass) return;
+    setIsJoiningClass(true);
+    setToast(null);
+    try {
+      const res = await fetch("/api/classrooms/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ joinCode: code }),
+      });
+      const payload = (await res.json()) as {
+        classroom?: { name: string; join_code: string };
+        error?: { message?: string };
+      };
+      if (!res.ok || !payload.classroom) {
+        throw new Error(payload.error?.message ?? "Could not join classroom.");
+      }
+      setJoinCodeInput("");
+      setToast({
+        kind: "info",
+        text: `Joined classroom "${payload.classroom.name}" (${payload.classroom.join_code}).`,
+      });
+    } catch (err) {
+      setToast({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Failed to join classroom.",
+      });
+    } finally {
+      setIsJoiningClass(false);
+    }
   };
 
   const speakText = useCallback(
@@ -376,22 +412,46 @@ export function StudentWorkspace({
             )}
 
             {currentUser.role === "student" && (
-              <div className="flex items-center gap-1.5">
-                <label htmlFor="profile-class-select" className="text-[11px] text-slate-400 font-semibold">
-                  Class:
-                </label>
-                <select
-                  id="profile-class-select"
-                  value={studentClass}
-                  onChange={(e) => handleClassChange(e.target.value)}
-                  className="rounded-lg bg-[#0F172A] border border-slate-700 px-2.5 py-1 text-xs font-semibold text-slate-100"
-                >
-                  {["Class 6", "Class 7", "Class 8", "Class 9", "Class 10"].map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5">
+                  <label htmlFor="profile-class-select" className="text-[11px] text-slate-400 font-semibold">
+                    Class:
+                  </label>
+                  <select
+                    id="profile-class-select"
+                    value={studentClass}
+                    onChange={(e) => handleClassChange(e.target.value)}
+                    className="rounded-lg bg-[#0F172A] border border-slate-700 px-2.5 py-1 text-xs font-semibold text-slate-100"
+                  >
+                    {["Class 6", "Class 7", "Class 8", "Class 9", "Class 10"].map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <form onSubmit={(e) => void handleJoinClassroom(e)} className="flex items-center gap-1">
+                  <label htmlFor="profile-join-code" className="sr-only">
+                    Classroom join code
+                  </label>
+                  <input
+                    id="profile-join-code"
+                    type="text"
+                    maxLength={16}
+                    value={joinCodeInput}
+                    onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                    placeholder="Class code"
+                    className="w-24 rounded-lg bg-[#0F172A] border border-slate-700 px-2 py-1 text-xs uppercase text-slate-100 placeholder:normal-case placeholder:text-slate-500"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isJoiningClass || joinCodeInput.trim().length < 4}
+                    className="rounded-lg bg-[#3B82F6] hover:bg-blue-500 disabled:opacity-50 px-2.5 py-1 text-xs font-bold text-white transition"
+                  >
+                    Join
+                  </button>
+                </form>
               </div>
             )}
           </div>

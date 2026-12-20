@@ -425,6 +425,7 @@ export async function runSeed(client: PrismaClient = prisma) {
   await client.message.deleteMany();
   await client.session.deleteMany();
   await client.account.deleteMany();
+  await client.classroom.deleteMany();
   await client.user.deleteMany();
 
   const [teacherHash, studentHash] = await Promise.all([
@@ -432,8 +433,8 @@ export async function runSeed(client: PrismaClient = prisma) {
     hashPassword(studentPassword),
   ]);
 
-  // Teacher user
-  await client.user.create({
+  // Teacher user + Demo Classroom (seeded students belong to T1's demo classroom)
+  const teacherUser = await client.user.create({
     data: {
       code: "T1",
       name: "Mrs. Sunita Kulkarni (Synthetic Teacher)",
@@ -442,6 +443,14 @@ export async function runSeed(client: PrismaClient = prisma) {
       role: "teacher",
       class_name: "All Classes",
       preferred_language: "en",
+    },
+  });
+
+  const demoClassroom = await client.classroom.create({
+    data: {
+      name: "Demo Class 6–10",
+      join_code: "DEMO26",
+      teacher_id: teacherUser.id,
     },
   });
 
@@ -456,6 +465,7 @@ export async function runSeed(client: PrismaClient = prisma) {
         role: "student",
         class_name: s.class_name,
         preferred_language: s.preferred_language,
+        classroom_id: demoClassroom.id,
       },
     });
     userMap.set(s.code, created.id);

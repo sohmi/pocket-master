@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { MathFormula } from "@/components/MathText";
 import type { AuthenticatedUser } from "@/server/auth/auth-service";
+import type { ClassroomSummaryDto } from "@/server/services/classroom-service";
 import type {
   HeatmapCell,
   HeatmapStudentRow,
@@ -42,11 +43,16 @@ function getCellColorClasses(intensity: 0 | 1 | 2 | 3): string {
 export function TeacherDashboard({
   initialData,
   teacherUser,
+  initialClassrooms = [],
 }: {
   initialData: TeacherHeatmapResponse;
   teacherUser: AuthenticatedUser;
+  initialClassrooms?: ClassroomSummaryDto[];
 }) {
   const [data, setData] = useState<TeacherHeatmapResponse>(initialData);
+  const [classrooms, setClassrooms] = useState<ClassroomSummaryDto[]>(initialClassrooms);
+  const [newClassroomName, setNewClassroomName] = useState<string>("");
+  const [isCreatingClassroom, setIsCreatingClassroom] = useState<boolean>(false);
   const [selectedGrade, setSelectedGrade] = useState<string>(initialData.filters.grade);
   const [selectedTopic, setSelectedTopic] = useState<string>(initialData.filters.topic);
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -84,6 +90,34 @@ export function TeacherDashboard({
   const handleTopicChange = (nextTopic: string) => {
     setSelectedTopic(nextTopic);
     void fetchHeatmap(selectedGrade, nextTopic);
+  };
+
+  const handleCreateClassroom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newClassroomName.trim();
+    if (!trimmed || isCreatingClassroom) return;
+    setIsCreatingClassroom(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/classrooms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: trimmed }),
+      });
+      const payload = (await res.json()) as {
+        classroom?: ClassroomSummaryDto;
+        error?: { message?: string };
+      };
+      if (!res.ok || !payload.classroom) {
+        throw new Error(payload.error?.message ?? "Could not create classroom.");
+      }
+      setClassrooms((prev) => [...prev, payload.classroom!]);
+      setNewClassroomName("");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to create classroom.");
+    } finally {
+      setIsCreatingClassroom(false);
+    }
   };
 
   // Live updates via BroadcastChannel + visibility-aware polling
@@ -182,6 +216,65 @@ export function TeacherDashboard({
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
+        {/* 0. My Classrooms & Student Join Codes */}
+        <section
+          aria-label="My Classrooms"
+          className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900">
+                My Classrooms &amp; Student Join Codes
+              </h2>
+              <p className="text-xs text-slate-500">
+                Your heatmap only includes students who joined one of your classrooms.
+              </p>
+            </div>
+
+            <form onSubmit={(e) => void handleCreateClassroom(e)} className="flex items-center gap-2">
+              <label htmlFor="new-classroom-name" className="sr-only">
+                New classroom name
+              </label>
+              <input
+                id="new-classroom-name"
+                type="text"
+                value={newClassroomName}
+                onChange={(e) => setNewClassroomName(e.target.value)}
+                placeholder="e.g., Class 9A Maths"
+                className="rounded-xl bg-slate-50 border border-slate-300 px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400"
+              />
+              <button
+                type="submit"
+                disabled={isCreatingClassroom || newClassroomName.trim().length < 2}
+                className="rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 px-3.5 py-1.5 text-xs font-bold text-white transition"
+              >
+                {isCreatingClassroom ? "Creating..." : "Create Classroom"}
+              </button>
+            </form>
+          </div>
+
+          {classrooms.length > 0 ? (
+            <div className="flex flex-wrap gap-2">
+              {classrooms.map((c) => (
+                <div
+                  key={c.id}
+                  className="inline-flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3 py-1.5 text-xs"
+                >
+                  <span className="font-bold text-slate-800">{c.name}</span>
+                  <code className="rounded bg-slate-900 text-[#FACC15] px-2 py-0.5 font-mono font-extrabold tracking-wider">
+                    {c.join_code}
+                  </code>
+                  <span className="text-slate-500">{c.studentCount} student(s)</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+              Create your first classroom above and share its join code with students so their progress appears here.
+            </p>
+          )}
+        </section>
+
         {/* 1. Class & Topic Filter Bar */}
         <section
           aria-label="Class and Topic filters"

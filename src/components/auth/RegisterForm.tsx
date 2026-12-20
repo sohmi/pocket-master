@@ -25,6 +25,7 @@ export function RegisterForm({ googleEnabled }: { googleEnabled: boolean }) {
   const [className, setClassName] = useState<string>("Class 8");
   const [language, setLanguage] = useState<"en" | "hi" | "mr">("en");
   const [teacherInviteCode, setTeacherInviteCode] = useState("");
+  const [classroomJoinCode, setClassroomJoinCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -44,7 +45,11 @@ export function RegisterForm({ googleEnabled }: { googleEnabled: boolean }) {
           role,
           class_name: role === "teacher" ? "All Classes" : className,
           preferred_language: language,
-          ...(role === "teacher" ? { teacherInviteCode: teacherInviteCode.trim() } : {}),
+          ...(role === "teacher"
+            ? { teacherInviteCode: teacherInviteCode.trim() }
+            : classroomJoinCode.trim()
+              ? { classroomJoinCode: classroomJoinCode.trim() }
+              : {}),
         }),
       });
 
@@ -208,39 +213,56 @@ export function RegisterForm({ googleEnabled }: { googleEnabled: boolean }) {
             </div>
 
             {role === "student" ? (
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label htmlFor="reg-class" className="block text-xs font-semibold text-slate-300">
-                    Class
-                  </label>
-                  <select
-                    id="reg-class"
-                    value={className}
-                    onChange={(e) => setClassName(e.target.value)}
-                    className="w-full rounded-xl bg-[#0F172A] border border-slate-700 px-3 py-2.5 text-sm text-white"
-                  >
-                    {STUDENT_CLASSES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label htmlFor="reg-class" className="block text-xs font-semibold text-slate-300">
+                      Class
+                    </label>
+                    <select
+                      id="reg-class"
+                      value={className}
+                      onChange={(e) => setClassName(e.target.value)}
+                      className="w-full rounded-xl bg-[#0F172A] border border-slate-700 px-3 py-2.5 text-sm text-white"
+                    >
+                      {STUDENT_CLASSES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label htmlFor="reg-lang" className="block text-xs font-semibold text-slate-300">
+                      Language
+                    </label>
+                    <select
+                      id="reg-lang"
+                      value={language}
+                      onChange={(e) => setLanguage(e.target.value as "en" | "hi" | "mr")}
+                      className="w-full rounded-xl bg-[#0F172A] border border-slate-700 px-3 py-2.5 text-sm text-white"
+                    >
+                      <option value="en">English</option>
+                      <option value="hi">हिंदी (Hindi)</option>
+                      <option value="mr">मराठी (Marathi)</option>
+                    </select>
+                  </div>
                 </div>
 
                 <div className="space-y-1.5">
-                  <label htmlFor="reg-lang" className="block text-xs font-semibold text-slate-300">
-                    Language
+                  <label htmlFor="reg-join-code" className="block text-xs font-semibold text-slate-300">
+                    Classroom Join Code (Optional)
                   </label>
-                  <select
-                    id="reg-lang"
-                    value={language}
-                    onChange={(e) => setLanguage(e.target.value as "en" | "hi" | "mr")}
-                    className="w-full rounded-xl bg-[#0F172A] border border-slate-700 px-3 py-2.5 text-sm text-white"
-                  >
-                    <option value="en">English</option>
-                    <option value="hi">हिंदी (Hindi)</option>
-                    <option value="mr">मराठी (Marathi)</option>
-                  </select>
+                  <input
+                    id="reg-join-code"
+                    type="text"
+                    maxLength={16}
+                    value={classroomJoinCode}
+                    onChange={(e) => setClassroomJoinCode(e.target.value.toUpperCase())}
+                    placeholder="Ask your teacher (or join later)"
+                    className="w-full rounded-xl bg-[#0F172A] border border-slate-700 px-3.5 py-2.5 text-sm uppercase tracking-wider text-white placeholder:normal-case placeholder:tracking-normal placeholder:text-slate-500"
+                  />
                 </div>
               </div>
             ) : (

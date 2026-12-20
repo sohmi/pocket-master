@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { TeacherDashboard } from "@/components/teacher/TeacherDashboard";
 import { getCurrentUser } from "@/server/auth/require-auth";
+import { listTeacherClassrooms } from "@/server/services/classroom-service";
 import { getTeacherHeatmapData } from "@/server/services/heatmap-service";
 
 export const dynamic = "force-dynamic";
@@ -15,10 +16,20 @@ export default async function TeacherPage() {
     redirect("/student");
   }
 
-  const initialData = await getTeacherHeatmapData({
-    grade: "All Classes",
-    topic: "All Topics",
-  });
+  const [initialData, initialClassrooms] = await Promise.all([
+    getTeacherHeatmapData({
+      teacherId: currentUser.id,
+      grade: "All Classes",
+      topic: "All Topics",
+    }),
+    listTeacherClassrooms(currentUser.id),
+  ]);
 
-  return <TeacherDashboard initialData={initialData} teacherUser={currentUser} />;
+  return (
+    <TeacherDashboard
+      initialData={initialData}
+      teacherUser={currentUser}
+      initialClassrooms={initialClassrooms}
+    />
+  );
 }

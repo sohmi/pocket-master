@@ -69,7 +69,9 @@ describe("End-to-End Student -> Classmate -> Practice Proof -> Live Teacher Heat
   });
 
   it("completes a full Class 9 Algebra journey using single-call unlock, enforces null image_url & stripped answer keys, and updates heatmap live", async () => {
+    const t1 = await prisma.user.findUniqueOrThrow({ where: { code: "T1" } });
     const beforeHeatmap = await getTeacherHeatmapData({
+      teacherId: t1.id,
       grade: "Class 9",
       topic: "Algebraic Identities",
     });
@@ -144,6 +146,7 @@ describe("End-to-End Student -> Classmate -> Practice Proof -> Live Teacher Heat
 
     // 4. Verify live update on Teacher Heatmap for Class 9 + Algebraic Identities
     const afterHeatmap = await getTeacherHeatmapData({
+      teacherId: t1.id,
       grade: "Class 9",
       topic: "Algebraic Identities",
     });

@@ -83,7 +83,9 @@ describe("Interactive Step-by-Step Math Notebook & Persistent Student Dashboard"
       misconception_label: "Drops 2ab term",
     });
 
+    const t1 = await prisma.user.findUniqueOrThrow({ where: { code: "T1" } });
     const beforeHeatmap = await getTeacherHeatmapData({
+      teacherId: t1.id,
       grade: "Class 9",
       topic: "Algebraic Identities",
     });
@@ -106,6 +108,7 @@ describe("Interactive Step-by-Step Math Notebook & Persistent Student Dashboard"
 
     // Verify slip was immediately synced to Teacher Heatmap!
     const midHeatmap = await getTeacherHeatmapData({
+      teacherId: t1.id,
       grade: "Class 9",
       topic: "Algebraic Identities",
     });

@@ -4,6 +4,7 @@ import { getEnv } from "@/lib/env";
 import { AppError } from "@/lib/errors";
 import type { SupportedLanguage } from "@/lib/samples";
 import { prisma } from "@/server/db/client";
+import { normalizeJoinCode } from "@/server/services/classroom-service";
 import { hashPassword, timingSafeStringEqual, verifyPassword } from "./password";
 
 export type UserRole = "student" | "teacher";
@@ -42,6 +43,7 @@ export const RegisterInputSchema = z.object({
   class_name: z.string().default("Class 8"),
   preferred_language: z.enum(["en", "hi", "mr"]).default("en"),
   teacherInviteCode: z.string().trim().optional(),
+  classroomJoinCode: z.string().trim().max(16).optional(),
 });
 
 export type RegisterInput = z.infer<typeof RegisterInputSchema>;
@@ -157,6 +159,23 @@ export async function registerUser(rawInput: RegisterInput): Promise<Authenticat
     );
   }
 
+  let resolvedClassroomId: string | undefined;
+  if (input.role === "student" && input.classroomJoinCode && input.classroomJoinCode.trim().length > 0) {
+    const normalizedJoinCode = normalizeJoinCode(input.classroomJoinCode);
+    const classroom = await prisma.classroom.findUnique({
+      where: { join_code: normalizedJoinCode },
+      select: { id: true },
+    });
+    if (!classroom) {
+      throw new AppError(
+        "CLASSROOM_NOT_FOUND",
+        "No classroom matched that join code. Leave it blank or check the code with your teacher.",
+        404,
+      );
+    }
+    resolvedClassroomId = classroom.id;
+  }
+
   const passwordHash = await hashPassword(input.password);
   const created = await createUserWithUniqueCode(input.role, (code) => ({
     code,
@@ -166,6 +185,7 @@ export async function registerUser(rawInput: RegisterInput): Promise<Authenticat
     role: input.role,
     class_name: className,
     preferred_language: input.preferred_language,
+    ...(resolvedClassroomId ? { classroom: { connect: { id: resolvedClassroomId } } } : {}),
   }));
 
   return toSafeUser(created);
