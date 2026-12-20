@@ -9,13 +9,13 @@ Recorded in [ADR-014-nextjs-class6-10-pwa-mvp.md](./docs/ADR-014-nextjs-class6-1
 ```bash
 cd C:\Users\soham\pocket-master-mvp
 
-# 1. Configure environment variables (AUTH_SECRET >= 32 chars in production, GEMINI_API_KEY, optional Google OAuth)
+# 1. Configure environment variables (PostgreSQL DATABASE_URL + TEST_DATABASE_URL, AUTH_SECRET >= 32 chars in production, GEMINI_API_KEY)
 cp .env.example .env
 
 # 2. Install dependencies
 npm install
 
-# 3. Apply database migrations (used for both local dev and deployments)
+# 3. Apply PostgreSQL migrations (used for both local dev and deployments)
 npm run db:migrate
 
 # 4. (Optional, local/demo only) Populate Class 6–10 demo data & accounts
@@ -27,6 +27,14 @@ npm run seed:demo
 npm run build
 npm start
 ```
+
+### PostgreSQL Setup (Local, Cloud SQL on Cloud Run, Neon / Supabase)
+- **Local PostgreSQL:** Create two databases (`pocket_master` and `pocket_master_test`), set `DATABASE_URL="postgresql://USER:PASS@localhost:5432/pocket_master"` and `TEST_DATABASE_URL="postgresql://USER:PASS@localhost:5432/pocket_master_test"`, then run `npm run db:migrate` and `npm run db:migrate:test`.
+- **Google Cloud Run + Cloud SQL (Unix Socket):** Prisma supports Cloud SQL Auth Proxy Unix sockets directly via:
+  `DATABASE_URL="postgresql://USER:PASS@localhost/pocket_master?host=/cloudsql/PROJECT:REGION:INSTANCE"`
+  Store this URL in Secret Manager and attach `--add-cloudsql-instances=PROJECT:REGION:INSTANCE` to Cloud Run (never run migrations on container startup).
+- **Neon / Supabase:** Copy the PostgreSQL URI (`?sslmode=require`) into `DATABASE_URL`, and configure a separate branch/database for `TEST_DATABASE_URL`.
+- **Deployment Health Check:** `GET /api/health` executes `SELECT 1` against PostgreSQL and returns `200` (`status: "ok"`) or `503` (`status: "failed"`).
 
 Open:
 - **Launcher:** `http://localhost:3000`

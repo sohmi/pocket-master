@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
+    "db:migrate:test": "tsx scripts/migrate-test-db.ts",
     "seed:demo": "tsx prisma/seed.ts",
     "seed": "npm run seed:demo",
     "test": "vitest run",

@@ -1,7 +1,8 @@
 import { z } from "zod";
 
 const EnvSchema = z.object({
-  DATABASE_URL: z.string().min(1).default("file:./dev.db"),
+  DATABASE_URL: z.string().min(1).default("postgresql://postgres:postgres@localhost:5432/pocket_master"),
+  TEST_DATABASE_URL: z.string().default(""),
   AUTH_SECRET: z.string().default(""),
   GOOGLE_CLIENT_ID: z.string().default(""),
   GOOGLE_CLIENT_SECRET: z.string().default(""),
@@ -21,7 +22,9 @@ export type AppEnv = z.infer<typeof EnvSchema>;
 
 export function getEnv(): AppEnv {
   const parsed = EnvSchema.safeParse({
-    DATABASE_URL: process.env.DATABASE_URL ?? "file:./dev.db",
+    DATABASE_URL:
+      process.env.DATABASE_URL ?? "postgresql://postgres:postgres@localhost:5432/pocket_master",
+    TEST_DATABASE_URL: process.env.TEST_DATABASE_URL ?? "",
     AUTH_SECRET: process.env.AUTH_SECRET ?? "",
     GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID ?? "",
     GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET ?? "",

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getEnv, getModelChain } from "@/lib/env";
-import { createRequestId, toErrorResponse } from "@/lib/errors";
+import { createRequestId } from "@/lib/errors";
 import { prisma } from "@/server/db/client";
 
 export const dynamic = "force-dynamic";
@@ -8,21 +8,30 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const requestId = createRequestId();
   try {
-    const userCount = await prisma.user.count();
+    await prisma.$queryRaw`SELECT 1`;
     const env = getEnv();
-    return NextResponse.json({
-      status: "ok",
-      requestId,
-      database: "connected",
-      seededUsers: userCount,
-      aiMode: env.GEMINI_API_KEY.trim() ? "gemini_live" : "api_key_required",
-      models: {
-        diagnosis: getModelChain("diagnosis"),
-        chat: getModelChain("chat"),
-        gradingFallback: getModelChain("grading"),
+    return NextResponse.json(
+      {
+        status: "ok",
+        requestId,
+        database: "ok",
+        aiMode: env.GEMINI_API_KEY.trim() ? "gemini_live" : "api_key_required",
+        models: {
+          diagnosis: getModelChain("diagnosis"),
+          chat: getModelChain("chat"),
+          gradingFallback: getModelChain("grading"),
+        },
       },
-    });
-  } catch (err) {
-    return toErrorResponse(err, requestId);
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  } catch {
+    return NextResponse.json(
+      {
+        status: "failed",
+        requestId,
+        database: "failed",
+      },
+      { status: 503, headers: { "Cache-Control": "no-store" } },
+    );
   }
 }
