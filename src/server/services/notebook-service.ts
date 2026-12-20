@@ -9,10 +9,8 @@ import {
 import { generateParametricSimilarLadder } from "@/server/ai/parametric-generator";
 import { assertSessionOwnership, type AuthenticatedUser } from "@/server/auth/auth-service";
 import { prisma } from "@/server/db/client";
-import {
-  gradeMathAnswer,
-  normalizeDigitsAndOperators,
-} from "@/server/grading/math-grader";
+import { gradeMathAnswer } from "@/server/grading/math-grader";
+import { checkSimplifiedForm } from "@/server/grading/simplified-form";
 import { validateClassmateReply } from "@/server/guardrails/classmate-guardrails";
 import {
   validateUploadedImageBytes,
@@ -29,6 +27,7 @@ export interface ClientNotebookStepDto {
   feedback: string;
   misconception_slug: string | null;
   misconception_label: string | null;
+  disputed: boolean;
   updated_at: string;
 }
 
@@ -156,6 +155,7 @@ export function toClientNotebookDto(
       feedback: s.feedback,
       misconception_slug: s.misconception_slug,
       misconception_label: s.misconception_label,
+      disputed: s.disputed,
       updated_at: s.updated_at.toISOString(),
     })),
   };
@@ -193,52 +193,44 @@ function tryDeterministicStepCheck(params: {
     return null;
   }
 
-  const normStep = normalizeDigitsAndOperators(cleaned.replace(/^[a-zA-Z]\s*=\s*/, ""));
-  const normPrompt = normalizeDigitsAndOperators(
-    params.problemPrompt.replace(/\$/g, "").replace(/^[a-zA-Z]+\s+/i, ""),
-  );
+  const formCheck = checkSimplifiedForm({
+    studentInput: cleaned,
+    problemPrompt: params.problemPrompt,
+    canonicalAnswer: params.canonicalAnswer,
+    answerType: params.answerType,
+    normalised: grade.normalised,
+  });
 
-  // Don't mark "solved" if student literally just re-typed the unexpanded prompt!
-  if (normStep.replace(/\s+/g, "") === normPrompt.replace(/\s+/g, "")) {
+  if (!formCheck.simplified) {
     return {
       verdict: "valid_step",
-      feedback: "Good setup! Write your next mathematical transformation on the next line.",
+      feedback:
+        formCheck.feedback ??
+        "Right idea, now simplify fully into lowest/combined form on the next line.",
     };
-  }
-
-  if (params.answerType === "algebraic") {
-    // Check if still unexpanded brackets like (x+3)(x+3) or uncombined like terms like 3x + 3x
-    const hasParens = /[()]/.test(normStep);
-    const linearVarMatches = normStep.match(/(?:^|[+\-\s])\d*[a-zA-Z](?![a-zA-Z^])/g) ?? [];
-    if (hasParens || linearVarMatches.length >= 2) {
-      return {
-        verdict: "valid_step",
-        feedback: "Valid intermediate expansion! Now combine like terms into simplest form.",
-      };
-    }
-  }
-
-  if (params.answerType === "rational") {
-    // Check if expression still has binary arithmetic operators (+, -, *) or unreduced fraction
-    const withoutLeadingSign = normStep.replace(/^[+-]\s*/, "");
-    const hasBinaryOp = /[+*]|(?<!^)-/.test(withoutLeadingSign);
-    const isUnreducedFraction =
-      /^\d+\s*\/\s*\d+$/.test(withoutLeadingSign) &&
-      grade.normalised !== undefined &&
-      withoutLeadingSign.replace(/\s+/g, "") !== grade.normalised;
-
-    if (hasBinaryOp || isUnreducedFraction) {
-      return {
-        verdict: "valid_step",
-        feedback: "Mathematically equivalent step! Simplify to the final reduced value to finish.",
-      };
-    }
   }
 
   return {
     verdict: "solved",
     feedback: "Spot on! Final simplified answer verified.",
   };
+}
+
+function isPureExpressionLine(rawInput: string): boolean {
+  const trimmed = rawInput.trim().replace(/^=\s*/, "").trim();
+  return trimmed.length > 0 && !trimmed.includes("=");
+}
+
+function extractProblemExpressionCandidate(problemPrompt: string): string | null {
+  const stripped = problemPrompt
+    .replace(/\$/g, "")
+    .replace(/\\text\{[^}]*\}/g, " ")
+    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "($1)/($2)")
+    .replace(/^(?:expand|simplify|compute|evaluate|calculate|find)[:\s]+/i, "")
+    .replace(/\.$/, "")
+    .trim();
+  if (!stripped || stripped.includes("=")) return null;
+  return stripped;
 }
 
 export async function createNotebookProblem(params: {
@@ -485,15 +477,17 @@ export async function submitNotebookStep(params: {
   let feedback: string;
   let misconceptionSlug: string | null = null;
   let misconceptionLabel: string | null = null;
+  const aiJudged = !fastCheck;
 
   if (fastCheck) {
     verdict = fastCheck.verdict;
     feedback = fastCheck.feedback;
   } else {
+    const answerType = (nb.answer_type as PracticeAnswerType) || "rational";
     const aiCheck = await verifyNotebookStepWithAi({
       problemPrompt: nb.problem_prompt,
       canonicalAnswer: nb.canonical_answer,
-      answerType: (nb.answer_type as PracticeAnswerType) || "rational",
+      answerType,
       priorSteps: priorValidSteps,
       currentStep: params.rawInput,
       language: params.language,
@@ -501,6 +495,30 @@ export async function submitNotebookStep(params: {
 
     verdict = aiCheck.verdict;
     feedback = aiCheck.socratic_nudge;
+
+    // 3.3a Guard against false "slip" verdicts on expression lines that are value-equivalent
+    // to the previous valid step, the problem expression, or the canonical answer
+    if (verdict === "slip" && isPureExpressionLine(params.rawInput)) {
+      const cleanedLine = params.rawInput.trim().replace(/^=\s*/, "").trim();
+      const references: string[] = [];
+      const prevValid = priorValidSteps[priorValidSteps.length - 1];
+      if (prevValid && isPureExpressionLine(prevValid)) {
+        references.push(prevValid.trim().replace(/^=\s*/, "").trim());
+      }
+      const problemExpr = extractProblemExpressionCandidate(nb.problem_prompt);
+      if (problemExpr) {
+        references.push(problemExpr);
+      }
+      references.push(nb.canonical_answer);
+
+      const matchedRef = references.some(
+        (ref) => gradeMathAnswer(cleanedLine, ref, answerType).correct,
+      );
+      if (matchedRef) {
+        verdict = "valid_step";
+        feedback = "Valid equivalent step! Keep simplifying toward the final answer.";
+      }
+    }
 
     if (verdict === "slip") {
       misconceptionSlug = aiCheck.misconception_slug || nb.target_misconception_slug || "step_calculation_slip";
@@ -536,6 +554,8 @@ export async function submitNotebookStep(params: {
         feedback,
         misconception_slug: misconceptionSlug,
         misconception_label: misconceptionLabel,
+        ai_judged: aiJudged,
+        disputed: false,
       },
       create: {
         notebook_id: nb.id,
@@ -545,6 +565,8 @@ export async function submitNotebookStep(params: {
         feedback,
         misconception_slug: misconceptionSlug,
         misconception_label: misconceptionLabel,
+        ai_judged: aiJudged,
+        disputed: false,
       },
     });
 
@@ -636,6 +658,39 @@ export async function submitNotebookStep(params: {
     notebook: dto,
     adaptationPreview: buildAdaptationPreview(dto.difficulty, dto.slip_count),
   };
+}
+
+export async function disputeNotebookStep(params: {
+  studentId: string;
+  notebookId: string;
+  stepId: string;
+}): Promise<{ step: ClientNotebookStepDto; notebook: ClientNotebookDto }> {
+  const nb = await prisma.notebookProblem.findUnique({
+    where: { id: params.notebookId },
+    include: { steps: { orderBy: { step_number: "asc" } } },
+  });
+  if (!nb) {
+    throw new AppError("NOTEBOOK_NOT_FOUND", "Notebook problem not found.", 404);
+  }
+  assertSessionOwnership({ id: params.studentId, role: "student" }, nb.student_id, "write");
+
+  const targetStep = nb.steps.find((s) => s.id === params.stepId);
+  if (!targetStep) {
+    throw new AppError("STEP_NOT_FOUND", "Notebook step not found.", 404);
+  }
+
+  await prisma.notebookStep.update({
+    where: { id: targetStep.id },
+    data: { disputed: true },
+  });
+
+  const refreshed = await prisma.notebookProblem.findUniqueOrThrow({
+    where: { id: nb.id },
+    include: { steps: { orderBy: { step_number: "asc" } } },
+  });
+  const dto = toClientNotebookDto(refreshed);
+  const stepDto = dto.steps.find((s) => s.id === targetStep.id)!;
+  return { step: stepDto, notebook: dto };
 }
 
 export async function adaptNextNotebookProblem(params: {

@@ -108,6 +108,7 @@ export function NotebookCanvas({
   const [editingStepNumber, setEditingStepNumber] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState<string>("");
   const [isCheckingStep, setIsCheckingStep] = useState<boolean>(false);
+  const [disputingStepId, setDisputingStepId] = useState<string | null>(null);
   const [isAdaptingNext, setIsAdaptingNext] = useState<boolean>(false);
   const [showHint, setShowHint] = useState<boolean>(false);
   const [busyRetryState, setBusyRetryState] = useState<{
@@ -242,6 +243,30 @@ export function NotebookCanvas({
     e.preventDefault();
     if (editingStepNumber === null) return;
     void submitStepLine(editingStepNumber, editDraft);
+  };
+
+  const handleDisputeSlip = async (stepId: string) => {
+    if (disputingStepId) return;
+    setDisputingStepId(stepId);
+    try {
+      const res = await fetch(`/api/notebooks/${encodeURIComponent(notebook.id)}/steps`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stepId }),
+      });
+      const payload = (await res.json()) as {
+        notebook?: ClientNotebookDto;
+        error?: { message?: string };
+      };
+      if (!res.ok || !payload.notebook) {
+        throw new Error(payload.error?.message ?? "Could not record dispute.");
+      }
+      onNotebookUpdated(payload.notebook);
+    } catch (err) {
+      onErrorToast(err instanceof Error ? err.message : "Could not flag step.");
+    } finally {
+      setDisputingStepId(null);
+    }
   };
 
   const handleGenerateAdaptiveNext = async () => {
@@ -534,6 +559,20 @@ export function NotebookCanvas({
                         >
                           <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>Fix Step #{step.step_number}</span>
+                        </button>
+                      )}
+                      {step.disputed ? (
+                        <span className="text-[11px] font-semibold text-amber-200/80">
+                          Flagged as &quot;I think this is correct&quot;
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={disputingStepId === step.id}
+                          onClick={() => void handleDisputeSlip(step.id)}
+                          className="text-[11px] font-semibold text-slate-300 hover:text-[#FACC15] underline underline-offset-2 disabled:opacity-50"
+                        >
+                          {disputingStepId === step.id ? "Flagging..." : "I think this is correct"}
                         </button>
                       )}
                     </div>

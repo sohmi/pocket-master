@@ -13,6 +13,7 @@
     "db:migrate:test": "tsx scripts/migrate-test-db.ts",
     "seed:demo": "tsx prisma/seed.ts",
     "seed": "npm run seed:demo",
+    "pilot:report": "tsx scripts/pilot-report.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },

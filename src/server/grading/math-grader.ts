@@ -4,6 +4,7 @@ import type { PracticeAnswerType } from "@/server/validation/schemas";
 export type GradeReason =
   | "EXACT_MATCH"
   | "SEMANTIC_MATCH"
+  | "UNFINISHED_FORM"
   | "WRONG_VALUE"
   | "ROUNDED_DECIMAL"
   | "EMPTY_INPUT"

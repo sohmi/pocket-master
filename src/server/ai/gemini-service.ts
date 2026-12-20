@@ -8,6 +8,7 @@ import {
   runWithGeminiConcurrency,
   runWithRateLimitBackoff,
 } from "@/server/ai/ai-runtime";
+import { generateAndVerifyProblem } from "@/server/ai/answer-key-verifier";
 import type { GeneratedLadderOutput } from "@/server/ai/parametric-generator";
 import { analyzeQuestionDna } from "@/server/ai/question-analyzer";
 import { gradeMathAnswer } from "@/server/grading/math-grader";
@@ -397,6 +398,14 @@ export async function generateClassmateTurn(params: {
   return { turn: live.data, aiMode: "gemini" };
 }
 
+const INDEPENDENT_SOLVE_JSON_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    final_answer: { type: Type.STRING },
+  },
+  required: ["final_answer"],
+};
+
 export async function generateFreshPracticeProblem(params: {
   language: SupportedLanguage;
   gradeLevel: string;
@@ -412,15 +421,43 @@ export async function generateFreshPracticeProblem(params: {
     misconceptionSlug: params.misconceptionSlug,
   });
 
-  const live = await callGeminiStructured({
-    task: "chat",
-    promptVersion: version,
-    prompt,
-    responseSchema: PRACTICE_JSON_SCHEMA,
-    parseOutput: (raw) => PracticeGeneratedSchema.parse(raw),
+  const verified = await generateAndVerifyProblem({
+    label: "fresh_practice",
+    maxRegenerations: 2,
+    generate: async () => {
+      const live = await callGeminiStructured({
+        task: "chat",
+        promptVersion: version,
+        prompt,
+        responseSchema: PRACTICE_JSON_SCHEMA,
+        parseOutput: (raw) => PracticeGeneratedSchema.parse(raw),
+      });
+      return live.data;
+    },
+    solveIndependently: async (problemPrompt, answerType) => {
+      const solvePrompt = [
+        "Solve this Class 6–10 NCERT math problem independently from scratch.",
+        `Problem: ${problemPrompt}`,
+        `Output ONLY final_answer as pure symbolic math (${answerType}) with NO units or words.`,
+      ].join("\n");
+      const solved = await callGeminiStructured({
+        task: "grading",
+        promptVersion: "independent_solve.v1",
+        prompt: solvePrompt,
+        responseSchema: INDEPENDENT_SOLVE_JSON_SCHEMA,
+        parseOutput: (raw) => {
+          const obj = raw as { final_answer?: unknown };
+          if (typeof obj?.final_answer !== "string" || !obj.final_answer.trim()) {
+            throw new Error("EMPTY_INDEPENDENT_ANSWER");
+          }
+          return obj.final_answer.trim();
+        },
+      });
+      return solved.data;
+    },
   });
 
-  return { practice: live.data, aiMode: "gemini" };
+  return { practice: verified, aiMode: "gemini" };
 }
 
 export async function verifySemanticEquivalence(params: {

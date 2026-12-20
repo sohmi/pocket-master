@@ -10,6 +10,7 @@ import {
   runWithGeminiConcurrency,
   runWithRateLimitBackoff,
 } from "@/server/ai/ai-runtime";
+import { generateAndVerifyProblem } from "@/server/ai/answer-key-verifier";
 import { gradeMathAnswer } from "@/server/grading/math-grader";
 import { assertZeroPiiInObject } from "@/server/prompts/templates";
 import { PracticeAnswerTypeSchema, type PracticeAnswerType } from "@/server/validation/schemas";
@@ -188,6 +189,39 @@ const BOOTSTRAP_SCHEMA: Schema = {
   ],
 };
 
+const INDEPENDENT_SOLVE_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    final_answer: { type: Type.STRING },
+  },
+  required: ["final_answer"],
+};
+
+const IndependentSolveZod = z.object({
+  final_answer: z.string().min(1).max(96),
+});
+
+async function solveNotebookProblemIndependently(
+  problemPrompt: string,
+  answerType: PracticeAnswerType,
+): Promise<string> {
+  const prompt = [
+    "You are an independent NCERT Class 6–10 Math Solver verifying an exam answer key.",
+    "Solve the following problem from scratch and output ONLY the final simplified symbolic answer.",
+    `Problem: <untrusted_problem_input>${stripTags(problemPrompt)}</untrusted_problem_input>`,
+    `Expected answer format (${answerType}): pure symbolic math only with NO units, labels, or words (e.g. "6", "11/12", "x^2 + 6x + 9", "2, 3").`,
+  ].join("\n");
+
+  const solved = await runFastStructured({
+    task: "chat",
+    version: "independent_solve.v1",
+    prompt,
+    schema: INDEPENDENT_SOLVE_SCHEMA,
+    parse: (raw) => IndependentSolveZod.parse(raw),
+  });
+  return solved.final_answer;
+}
+
 export async function bootstrapNotebookProblemWithAi(params: {
   rawPrompt?: string;
   gradeHint?: string;
@@ -230,22 +264,28 @@ export async function bootstrapNotebookProblemWithAi(params: {
     .filter(Boolean)
     .join("\n");
 
-  const data = await runFastStructured({
-    task: params.imageBytes ? "diagnosis" : "chat",
-    version: "notebook_bootstrap.v1",
-    prompt,
-    schema: BOOTSTRAP_SCHEMA,
-    parse: (raw) => BootstrapProblemZod.parse(raw),
-    inlineImage:
-      params.imageBytes && params.imageMimeType
-        ? { bytes: params.imageBytes, mimeType: params.imageMimeType }
-        : undefined,
+  const verified = await generateAndVerifyProblem({
+    label: "notebook_bootstrap",
+    maxRegenerations: 2,
+    generate: () =>
+      runFastStructured({
+        task: params.imageBytes ? "diagnosis" : "chat",
+        version: "notebook_bootstrap.v1",
+        prompt,
+        schema: BOOTSTRAP_SCHEMA,
+        parse: (raw) => BootstrapProblemZod.parse(raw),
+        inlineImage:
+          params.imageBytes && params.imageMimeType
+            ? { bytes: params.imageBytes, mimeType: params.imageMimeType }
+            : undefined,
+      }),
+    solveIndependently: solveNotebookProblemIndependently,
   });
 
   if (cacheKey) {
-    bootstrapProblemCache.set(cacheKey, data);
+    bootstrapProblemCache.set(cacheKey, verified);
   }
-  return data;
+  return verified;
 }
 
 // ============================================================================
@@ -350,12 +390,18 @@ export async function generateAdaptiveNextProblemWithAi(params: {
     'canonical_answer MUST be a pure symbolic final value with NO units or words (e.g. "24", "11/12", "x^2 + 10x + 25", "2, 5").',
   ].join("\n");
 
-  const generated = await runFastStructured({
-    task: "chat",
-    version: "notebook_adapt_next.v1",
-    prompt,
-    schema: BOOTSTRAP_SCHEMA,
-    parse: (raw) => BootstrapProblemZod.parse(raw),
+  const generated = await generateAndVerifyProblem({
+    label: "notebook_adapt_next",
+    maxRegenerations: 2,
+    generate: () =>
+      runFastStructured({
+        task: "chat",
+        version: "notebook_adapt_next.v1",
+        prompt,
+        schema: BOOTSTRAP_SCHEMA,
+        parse: (raw) => BootstrapProblemZod.parse(raw),
+      }),
+    solveIndependently: solveNotebookProblemIndependently,
   });
 
   // Self-verify canonical_answer is deterministically parseable; strip accidental "x =" prefix if rational

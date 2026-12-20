@@ -14,6 +14,7 @@ import {
   gradeMathAnswer,
   type GradeReason,
 } from "@/server/grading/math-grader";
+import { checkSimplifiedForm } from "@/server/grading/simplified-form";
 import {
   validateUploadedImageBytes,
   type PracticeAnswerType,
@@ -381,14 +382,33 @@ export async function submitPracticeLadderAnswer(params: {
     "write",
   );
 
-  const gradeResult = await gradeAnswerWithHybridFallback({
+  const answerType = (question.answer_type as PracticeAnswerType) || "rational";
+  let gradeResult = await gradeAnswerWithHybridFallback({
     problem: question.problem_prompt,
     studentAnswer: params.studentAnswer,
     canonicalAnswer: question.canonical_answer,
-    answerType: (question.answer_type as PracticeAnswerType) || "rational",
+    answerType,
     language: params.language,
     semanticChecker: verifySemanticEquivalence,
   });
+
+  if (gradeResult.correct) {
+    const formCheck = checkSimplifiedForm({
+      studentInput: params.studentAnswer,
+      problemPrompt: question.problem_prompt,
+      canonicalAnswer: question.canonical_answer,
+      answerType,
+      normalised: gradeResult.normalised,
+    });
+    if (!formCheck.simplified) {
+      gradeResult = {
+        ...gradeResult,
+        correct: false,
+        reason: "UNFINISHED_FORM",
+        feedback: formCheck.feedback ?? "Right idea, now simplify fully!",
+      };
+    }
+  }
 
   // Trap-Catcher Engine: Check whether wrong answer matches a known misconception trap!
   let trapCaught: TrapCaughtInfo | null = null;
@@ -458,6 +478,8 @@ export async function submitPracticeLadderAnswer(params: {
     } else {
       feedback = "EASY Warmup Solved! +1★ — level up to MEDIUM!";
     }
+  } else if (gradeResult.reason === "UNFINISHED_FORM") {
+    feedback = gradeResult.feedback ?? "Right idea, now simplify fully!";
   } else if (trapCaught) {
     feedback = trapCaught.diagnosis;
   } else if (gradeResult.reason === "ROUNDED_DECIMAL") {

@@ -10,6 +10,7 @@ import {
 } from "@/server/ai/gemini-service";
 import { prisma } from "@/server/db/client";
 import { gradeAnswerWithHybridFallback, type GradeReason } from "@/server/grading/math-grader";
+import { checkSimplifiedForm } from "@/server/grading/simplified-form";
 import { enforceClassmateGuardrails } from "@/server/guardrails/classmate-guardrails";
 import {
   validateUploadedImageBytes,
@@ -390,14 +391,33 @@ export async function submitPracticeProof(params: {
     );
   }
 
-  const gradeResult = await gradeAnswerWithHybridFallback({
+  const answerType = (existing.practice_answer_type as PracticeAnswerType) || "rational";
+  let gradeResult = await gradeAnswerWithHybridFallback({
     problem: existing.practice_problem,
     studentAnswer: params.studentAnswer,
     canonicalAnswer: existing.practice_canonical_answer,
-    answerType: (existing.practice_answer_type as PracticeAnswerType) || "rational",
+    answerType,
     language: params.language,
     semanticChecker: verifySemanticEquivalence,
   });
+
+  if (gradeResult.correct) {
+    const formCheck = checkSimplifiedForm({
+      studentInput: params.studentAnswer,
+      problemPrompt: existing.practice_problem,
+      canonicalAnswer: existing.practice_canonical_answer,
+      answerType,
+      normalised: gradeResult.normalised,
+    });
+    if (!formCheck.simplified) {
+      gradeResult = {
+        ...gradeResult,
+        correct: false,
+        reason: "UNFINISHED_FORM",
+        feedback: formCheck.feedback ?? "Right idea, now simplify fully!",
+      };
+    }
+  }
 
   const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
   const recheckDue = gradeResult.correct ? new Date(Date.now() + threeDaysMs) : null;
@@ -427,6 +447,8 @@ export async function submitPracticeProof(params: {
         : params.language === "mr"
           ? "जबरदस्त! तुमचे उत्तर अगदी बरोबर आहे—प्राविण्य पदक अनलॉक आणि 3 दिवसांनंतरची उजळणी सज्ज!"
           : "Spot on! Mastery verified—badge unlocked and your 3-day spaced recheck is scheduled!";
+  } else if (gradeResult.reason === "UNFINISHED_FORM") {
+    feedback = gradeResult.feedback ?? "Right idea, now simplify fully!";
   } else if (gradeResult.reason === "ROUNDED_DECIMAL") {
     feedback = "So close! Write the exact fraction instead of rounding the decimal.";
   } else if (gradeResult.reason === "DIVISION_BY_ZERO") {
